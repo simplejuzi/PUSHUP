@@ -209,11 +209,11 @@ jobs:
           # 否则覆盖安装会被系统判定为降级（INSTALL_FAILED_VERSION_DOWNGRADE）。
           p = Path('android/app/build.gradle')
           s = p.read_text()
-          s2 = re.sub(r'versionCode\s+\d+', 'versionCode 10019', s, count=1)
+          s2 = re.sub(r'versionCode\s+\d+', 'versionCode 10020', s, count=1)
           if s2 == s:
               print('未找到 versionCode，跳过（不影响签名一致性）')
           else:
-              print('versionCode 已设为 10018')
+              print('versionCode 已设为 10020')
           import os
           ver = os.environ.get('APP_VER', '1.1')
           s3 = re.sub(r'versionName\s+[\'"][^\'"]*[\'"]', 'versionName "' + ver + '"', s2, count=1)
@@ -242,11 +242,18 @@ jobs:
           if q.exists():
               t = q.read_text()
               m = re.search(r'(<style name="AppTheme\.NoActionBar"[^>]*>)', t)
-              if m and 'android:statusBarColor' not in t:
-                  t = t[:m.end()] + ('\n        <item name="android:statusBarColor">#1B1C22</item>'
-                                    '\n        <item name="android:windowLightStatusBar">false</item>') + t[m.end():]
+              add = ''
+              if 'android:statusBarColor' not in t:
+                  add += ('\n        <item name="android:statusBarColor">#1B1C22</item>'
+                          '\n        <item name="android:windowLightStatusBar">false</item>')
+              # v1.49：明确允许内容延伸到挖孔区域（竖屏 shortEdges），
+              # 由网页的 --safe-top 统一避让，避免部分机型自动 letterbox 或二次遮挡
+              if 'windowLayoutInDisplayCutoutMode' not in t:
+                  add += '\n        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>'
+              if m and add:
+                  t = t[:m.end()] + add + t[m.end():]
                   q.write_text(t)
-                  print('启动状态栏已设为深色（配开屏页）')
+                  print('启动状态栏 + 挖孔模式(shortEdges) 已配置')
               else:
                   print('styles.xml 未改动（已配置或样式名不同，插件会接管）')
           else:

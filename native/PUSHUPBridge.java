@@ -10,6 +10,9 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.DisplayCutout;
+import android.view.View;
+import android.view.WindowInsets;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -309,5 +312,67 @@ public class PUSHUPBridge extends Plugin {
         } catch (Exception e) {
             call.reject("保存失败: " + e.getMessage());
         }
+    }
+
+    /* ================= v1.49：刘海 / 打孔屏顶部安全高度 =================
+       状态栏透明 + overlaysWebView=true 时，Android WebView 里的
+       env(safe-area-inset-top) 常返回 0，顶部浮层会顶到摄像头挖孔上。
+       这里用窗Insets 取「状态栏高度」与「DisplayCutout.safeInsetTop」的较大值，
+       转成 dp 交给网页，网页统一写进 --safe-top。 */
+    private volatile int cachedSafeTopPx = 0;
+
+    private int readSafeTopPx(Activity act) {
+        int top = cachedSafeTopPx;
+        try {
+            View decor = act.getWindow().getDecorView();
+            if (Build.VERSION.SDK_INT >= 23) {
+                WindowInsets wi = decor.getRootWindowInsets();
+                if (wi != null) {
+                    top = Math.max(top, wi.getSystemWindowInsetTop());
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        DisplayCutout cut = wi.getDisplayCutout();
+                        if (cut != null) top = Math.max(top, cut.getSafeInsetTop());
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        if (top <= 0) {
+            /* 兜底 1：系统状态栏资源高度（多数打孔屏厂商会把它设成挖孔高度） */
+            try {
+                int id = act.getResources().getIdentifier("status_bar_height", "dimen", "android");
+                if (id > 0) top = act.getResources().getDimensionPixelSize(id);
+            } catch (Exception ignored) {}
+        }
+        if (top <= 0) {
+            /* 兜底 2：按常见状态栏 24dp */
+            top = (int) (24 * act.getResources().getDisplayMetrics().density);
+        }
+        cachedSafeTopPx = top;
+        return top;
+    }
+
+    @PluginMethod
+    public void getSafeTop(final PluginCall call) {
+        final Activity act = getActivity();
+        if (act == null) {
+            JSObject none = new JSObject();
+            none.put("value", 0);
+            call.resolve(none);
+            return;
+        }
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                final int px = readSafeTopPx(act);
+                final float density = act.getResources().getDisplayMetrics().density;
+                JSObject ret = new JSObject();
+                ret.put("value", (double) px / (density > 0 ? density : 1f));
+                ret.put("px", px);
+                call.resolve(ret);
+                /* decorView 首次可能还没 attach，post 一次让后续 JS 重试能拿到精确值 */
+                act.getWindow().getDecorView().post(new Runnable() {
+                    @Override public void run() { readSafeTopPx(act); }
+                });
+            }
+        });
     }
 }

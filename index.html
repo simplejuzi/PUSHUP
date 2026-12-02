@@ -19,6 +19,10 @@
 /* v1.47：视觉体系改为 COUI / ColorOS「凝光视效」
    参考 ItosEO/COUI-Kit：中性表面 + 纯色强调 + 大圆角（卡片 28 / 条目 18 / 胶囊 999）+ 细边框 + 柔阴影 */
 :root{
+  /* v1.49：顶部安全区统一变量。默认跟随系统 env()（PWA / 浏览器行为不变）；
+     Android 原生启动时由 PUSHUPBridge.getSafeTop() 注入真实的状态栏/挖孔高度，
+     因为 overlaysWebView=true 下 WebView 的 env(safe-area-inset-top) 常返回 0。 */
+  --safe-top:env(safe-area-inset-top, 0px);
   /* v1.47：居中平衡 —— 页面底留一层很浅的灰让白卡片浮起来（不灰也不死白），
      大面积块仍是白底+细边框，--soft 只给标签/按压用 */
   --bg:#FBFCFD; --surface:#FFFFFF; --card:#FFFFFF; --soft:#EFF2F5;
@@ -192,7 +196,7 @@ body.dark .hint{color:#6E747D}body.dark .hint b{color:#9BA1AA}
 .phone{width:390px;height:844px;flex:none;background:var(--bg);border-radius:44px;border:1px solid var(--phone-border);box-shadow:0 30px 80px rgba(23,24,28,.13),0 2px 8px rgba(23,24,28,.04);overflow:hidden;position:relative;display:flex;flex-direction:column}
 body.dark .phone{box-shadow:0 30px 80px rgba(0,0,0,.5)}
 /* 不再绘制模拟状态栏：手机上直接使用系统真实状态栏，全屏时用安全区留白 */
-.screen{flex:1;overflow-y:auto;overflow-x:hidden;padding:calc(4px + env(safe-area-inset-top)) 10px 118px;scrollbar-width:none}
+.screen{flex:1;overflow-y:auto;overflow-x:hidden;padding:calc(4px + var(--safe-top,0px)) 10px 118px;scrollbar-width:none}
 .screen::-webkit-scrollbar{display:none}
 /* v1.23：动态页 / 详情页头部固定、内容区独立滚动（避免整页滚） */
 body.feed-lock .screen{overflow:hidden}
@@ -716,9 +720,9 @@ body.dark .lc-tip span{color:#5C6068;opacity:1}
 .tabbar{height:auto;bottom:calc(18px + env(safe-area-inset-bottom));padding:5px 7px}
 .screen{padding-bottom:calc(118px + env(safe-area-inset-bottom))}
 .splash .bot{bottom:calc(58px + env(safe-area-inset-bottom))}
-.splash .brand{top:calc(60px + env(safe-area-inset-top));display:flex;flex-direction:column;align-items:center;gap:10px;letter-spacing:5px}
+.splash .brand{top:calc(60px + var(--safe-top,0px));display:flex;flex-direction:column;align-items:center;gap:10px;letter-spacing:5px}
 .splash .brand img{width:54px;height:54px;border-radius:16px;object-fit:cover;box-shadow:0 10px 28px rgba(var(--accent-rgb),.42);animation:up .7s ease both}
-@media (display-mode:standalone){.screen{padding-top:calc(0px + env(safe-area-inset-top))}}
+@media (display-mode:standalone){.screen{padding-top:calc(0px + var(--safe-top,0px))}}
 .app-ic{padding:0;overflow:hidden;background:transparent;box-shadow:0 8px 20px rgba(var(--accent-rgb),.24)}
 .app-ic img{width:100%;height:100%;object-fit:cover;display:block;border-radius:17px}
 @media (max-width:520px){body{background:var(--bg)}}
@@ -893,7 +897,7 @@ body.dark .lc-tip span{color:#5C6068;opacity:1}
 /* v1.17：聊天页整体覆盖手机屏，顶部标题 + 中间记录滚动 + 底部固定输入条 */
 #page-chat.on{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--surface);z-index:3}
 /* v1.17：聊天页微信风格 —— 顶部居中标题栏 */
-  height:52px;padding-top:env(safe-area-inset-top);
+  height:52px;padding-top:var(--safe-top,0px);
   background:var(--tabbar);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);flex:none}
 /* v1.22：聊天页/详情页顶部返回按钮（PWA 环境也能返回） */
 .back-btn{position:absolute;left:8px;top:50%;transform:translateY(-50%);
@@ -901,7 +905,7 @@ body.dark .lc-tip span{color:#5C6068;opacity:1}
   font-size:22px;border-radius:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:4}
 .back-btn:active{background:var(--soft)}
 .pd-top{display:flex;align-items:center;position:relative;
-  height:52px;padding-top:env(safe-area-inset-top);
+  height:52px;padding-top:var(--safe-top,0px);
   background:var(--tabbar);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);flex:none}
 .pd-top-name{font-size:16px;font-weight:750;color:var(--ink);margin:0 auto;
   max-width:70%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1573,7 +1577,7 @@ input,textarea{transition:border-color .2s,box-shadow .2s}
 /* v1.47：动态页用独立滚动容器，外层不留底部空白（否则底栏上方多出一截白色块）；
    底部留白全部交给 .feed-scroll 自己的 padding-bottom，内容能滚到玻璃底栏后面透出来 */
 body.feed-lock .screen{
-  padding-top:calc(14px + env(safe-area-inset-top));
+  padding-top:calc(14px + var(--safe-top,0px));
   padding-bottom:0;
 }
 #page-feed .head-row{margin-top:8px !important}
@@ -1596,17 +1600,17 @@ body.feed-lock .screen{
 </style>
 <style id="v145-immersive">
 /* ===== v1.45：真沉浸式状态栏（overlay:true + 透明底，页面色透上来，无分割线） =====
-   WebView 铺满到状态栏下方；各页面顶部已用 env(safe-area-inset-top) 留白，这里只补齐
+   WebView 铺满到状态栏下方；各页面顶部已用 var(--safe-top,0px) 留白，这里只补齐
    固定高度的二级页头部，避免 padding-top 被算进固定 height 把内容压扁。 */
 /* 开屏：背景铺满到状态栏下；logo 与底部按钮已用 safe-area 留白，这里是双保险 */
-.splash{padding-top:env(safe-area-inset-top)}
+.splash{padding-top:var(--safe-top,0px)}
 /* 聊天页 / 详情页顶部栏：固定高度 + padding 改为 calc，状态栏区域不与标题挤压 */
-.pd-top, .ch-top{height:auto;min-height:calc(52px + env(safe-area-inset-top));
+.pd-top, .ch-top{height:auto;min-height:calc(52px + var(--safe-top,0px));
   box-sizing:border-box}
 /* 通用二级页头部（个人主页等）已在 .screen 内由 safe-area 统一留白，无需额外处理 */
 /* 屏幕主体：overlay 模式下确保顶部始终留出状态栏高度，内容不被图标遮挡 */
-.screen{padding-top:calc(4px + env(safe-area-inset-top))}
-@media (display-mode:standalone){.screen{padding-top:calc(4px + env(safe-area-inset-top))}}
+.screen{padding-top:calc(4px + var(--safe-top,0px))}
+@media (display-mode:standalone){.screen{padding-top:calc(4px + var(--safe-top,0px))}}
 /* 底部手势区：内容透到手势条上方，底栏已含 safe-area-inset-bottom */
 .tabbar{box-sizing:border-box}
 /* v1.46：数据页「本周 vs 上周」环比卡片 */
@@ -1701,7 +1705,7 @@ body.dark .tabbar{border-color:rgba(255,255,255,.18)}
 .iv-slide{flex:0 0 100%;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .iv-slide img{max-width:100%;max-height:100%;object-fit:contain;will-change:transform;
   transition:transform .16s ease-out;user-select:none;-webkit-user-drag:none}
-.iv-count{position:absolute;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+.iv-count{position:absolute;top:calc(14px + var(--safe-top,0px));left:50%;transform:translateX(-50%);
   background:rgba(255,255,255,.16);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   color:#fff;font-size:12.5px;font-weight:650;padding:5px 13px;border-radius:999px;letter-spacing:.3px}
 .iv-hint{position:absolute;bottom:calc(22px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;
@@ -2648,18 +2652,12 @@ const lvCls={"入门":"b","进阶":"i","高阶":"a"};
 const isTime=u=>u==="秒";
 
 /* ============ v1.1：版本、主题、更新 ============ */
-const APP_VERSION="v1.48";
-/* 应用内更新日志：与 version.json 的 changelog 完全一致 */
+const APP_VERSION="v1.49";
+/* 应用内更新日志：与 version.json 的 changelog 完全一致（只写本版本） */
 const APP_CHANGELOG=[
-  "今日目标改成圆环进度，完成度一眼看到，数字会滚动",
-  "数据页没记录时加了引导空态，点一下就能去记第一组",
-  "每日俯卧撑图表可以切换「柱状图 / 热力图」，点格子直达当天记录",
-  "累计、日均、连续天数等数字改成逐位滚动",
-  "动态页顶部收成两个主按钮 + 一个更多菜单，排行榜/找朋友/我的动态都在里面",
-  "动态列表改成下滑自动加载，不用再点展开",
-  "保存记录、彩蛋掉落、周报生成、成就解锁都加了新动效",
-  "同步时顶部会显示状态胶囊；桌面端底栏图标跟随鼠标轻微放大",
-  "点赞列表只显示文字、位置对齐编辑、修掉输入框难看的聚焦框"
+  "修复顶部「同步中…／已同步」提示被前置摄像头挖孔挡住",
+  "顶部提示、开屏、图片查看器等统一按屏幕安全区避让，刘海/打孔屏都看得清",
+  "详情页、聊天页顶部标题不会再被状态栏挤扁"
 ];
 /* 过渡版 v1.29：这个包覆盖安装在原 PUSHUP App 上，包名是 com.simplejuzi.pushup。
    更新检查必须继续指向原仓库 simplejuzi/PUSHUP，否则收不到后续版本。
@@ -9034,7 +9032,7 @@ try{ renderGoal(); }catch(e){}
 
 /* ---- 10 同步状态胶囊 ---- */
 @keyframes pillIn{from{opacity:0;transform:translate(-50%,-12px) scale(.9)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
-.sync-pill{position:fixed;left:50%;top:14px;z-index:9998;transform:translateX(-50%);
+.sync-pill{position:fixed;left:50%;top:calc(14px + var(--safe-top,0px));z-index:9998;transform:translateX(-50%);
   background:var(--card);border:1px solid var(--line);border-radius:999px;
   padding:8px 15px;font-size:11.5px;font-weight:750;color:var(--ink);
   box-shadow:0 8px 26px rgba(0,0,0,.16);display:flex;align-items:center;gap:8px;
@@ -9290,6 +9288,74 @@ try{ renderGoal(); }catch(e){}
   /* 启动补一次 */
   setTimeout(function(){try{syncGoalRing();}catch(e){}},300);
   setTimeout(function(){try{playOdo();}catch(e){}},400);
+})();
+</script>
+
+<style id="v149-safe-top">
+/* v1.49：顶部安全区统一避让。
+   --safe-top 由 v149-safe-top-js 注入（原生读状态栏/挖孔高度），
+   这里把二级页头部从固定 height 改成 min-height + padding-top，
+   避免注入安全高度后 padding 被 box-sizing 吃进去、把标题和返回键压扁。 */
+#page-chat .ch-top,.pd-top{
+  height:auto;
+  min-height:calc(52px + var(--safe-top,0px));
+  padding-top:var(--safe-top,0px);
+  box-sizing:border-box
+}
+</style>
+
+<script id="v149-safe-top-js">
+/* v1.49：顶部安全区注入（打孔屏 / 刘海屏）
+   v1.45 起状态栏透明 + overlaysWebView=true，WebView 铺到状态栏下方，而 Android
+   WebView 的 env(safe-area-inset-top) 在这种模式下常返回 0，导致顶上弹出的
+   「同步中…」胶囊正好压在前置摄像头挖孔上。
+   原生 PUSHUPBridge.getSafeTop() 读 WindowInsets 状态栏高度与
+   DisplayCutout.safeInsetTop 的较大值（dp），这里统一写进 --safe-top，
+   所有顶部浮层（同步胶囊、图片查看器计数、开屏品牌、二级页头部、
+   页面顶部留白）都引用同一个变量，一处生效、全局避让。 */
+(function(){
+  "use strict";
+  var root=document.documentElement,booted=false;
+
+  /* 对外留一个手动设置入口，方便预览 / 调试验证，也便于以后扩展 */
+  window.__setSafeTop=function(px){
+    px=+px||0;
+    if(px<=0)return;
+    px=Math.max(20,Math.min(90,Math.round(px)));
+    root.style.setProperty("--safe-top",px+"px");
+  };
+
+  function cap(){return window.Capacitor||null;}
+  function isNative(){
+    var c=cap();
+    return !!c&&((c.isNativePlatform&&c.isNativePlatform())||
+                 (c.getPlatform&&c.getPlatform()!=="web"));
+  }
+  function ask(){
+    /* 优先复用主脚本里现成的 pushupBridge()（含 registerPlugin 回退），
+       预览环境可能吞掉顶层函数，所以再做一次直取兜底 */
+    var P=null;
+    if(typeof pushupBridge==="function"){try{P=pushupBridge();}catch(e){}}
+    if(!P){var c=cap();P=c&&c.Plugins&&c.Plugins.PUSHUPBridge;}
+    if(!P||typeof P.getSafeTop!=="function")return;
+    try{
+      P.getSafeTop().then(function(r){
+        if(r&&+r.value>0)window.__setSafeTop(r.value);
+      },function(){});
+    }catch(e){}
+  }
+  function init(){
+    if(booted||!isNative())return;      /* 浏览器 / PWA 保持 env() 原行为 */
+    booted=true;
+    root.classList.add("native-safe");
+    window.__setSafeTop(26);            /* 插件异步返回前的保底值，先不压到挖孔 */
+    ask();setTimeout(ask,300);setTimeout(ask,1200);
+    function reAsk(){setTimeout(ask,150);}
+    window.addEventListener("resize",reAsk);
+    window.addEventListener("orientationchange",reAsk);
+    document.addEventListener("visibilitychange",function(){if(!document.hidden)ask();});
+  }
+  init();setTimeout(init,150);setTimeout(init,600);
 })();
 </script>
 
