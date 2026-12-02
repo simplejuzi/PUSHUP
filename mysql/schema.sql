@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS `profiles` (
   `id` CHAR(36) NOT NULL,
   `name` VARCHAR(60) NOT NULL DEFAULT '新朋友',
   `emoji` VARCHAR(16) NOT NULL DEFAULT '💪',
+  `avatar` VARCHAR(191) NOT NULL DEFAULT '' COMMENT '图片头像相对路径，空=用 emoji',
   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   KEY `idx_profiles_name` (`name`),

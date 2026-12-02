@@ -32,9 +32,18 @@ if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
 const ACCESS_TTL  = 604800;    // access token 7 天
 const REFRESH_TTL = 15552000;  // refresh token 180 天
 
+/* 图片上传限制（必须定义在 route() 之前：route 会 exit，后面的语句执行不到） */
+const UPLOAD_MAX_BYTES = 2 * 1024 * 1024;   // 单张 2MB
+const UPLOAD_MAX_COUNT = 9;                 // 一次最多 9 张
+const UPLOAD_ALLOW = [
+    IMAGETYPE_JPEG => 'jpg',
+    IMAGETYPE_PNG  => 'png',
+    IMAGETYPE_WEBP => 'webp',
+];
+
 const TABLES = [
     'profiles' => [
-        'cols' => ['id', 'name', 'emoji', 'created_at'],
+        'cols' => ['id', 'name', 'emoji', 'avatar', 'created_at'],
         'json' => [],
         'dt'   => ['created_at'],
         'owner' => 'id',
@@ -112,6 +121,12 @@ function route(): void
 
     if (strpos($path, '/rest/v1/') === 0) {
         rest_route(substr($path, 9), $method, $q);
+    }
+
+    /* 图片上传：POST /upload  （multipart/form-data，字段名 file）
+       存到同目录 uploads/YYYYMM/随机名.jpg，返回相对路径，动态里只存这个路径 */
+    if ($path === '/upload') {
+        handle_upload($method);
     }
 
     fail('接口不存在', 404, 'not_found');
@@ -674,13 +689,15 @@ function insert_row(string $table, array $def, array $row, array $u, bool $ignor
         if ($emoji === '') {
             $emoji = '💪';
         }
-        $sql = 'INSERT INTO profiles (id, name, emoji) VALUES (?, ?, ?)';
+        /* v1.47：图片头像存相对路径（uploads/年月/随机名.jpg），空串表示用 emoji */
+        $avatar = str_cut(trim((string)($row['avatar'] ?? '')), 191);
+        $sql = 'INSERT INTO profiles (id, name, emoji, avatar) VALUES (?, ?, ?, ?)';
         if ($ignore) {
             $sql .= ' ON DUPLICATE KEY UPDATE id = id';
         } elseif ($merge) {
-            $sql .= ' ON DUPLICATE KEY UPDATE name = VALUES(name), emoji = VALUES(emoji)';
+            $sql .= ' ON DUPLICATE KEY UPDATE name = VALUES(name), emoji = VALUES(emoji), avatar = VALUES(avatar)';
         }
-        $pdo->prepare($sql)->execute([$u['uid'], $name, $emoji]);
+        $pdo->prepare($sql)->execute([$u['uid'], $name, $emoji, $avatar]);
         return;
     }
 
@@ -785,7 +802,7 @@ function rest_patch(string $table, array $def, array $q): void
     }
 
     $allowed = [
-        'profiles' => ['name', 'emoji'],
+        'profiles' => ['name', 'emoji', 'avatar'],
         'posts' => ['text', 'workout'],
         'post_comments' => ['text'],
         'records' => ['payload', 'updated_at'],
@@ -847,8 +864,8 @@ function bundle(string $method): void
     auth_user(false);
     $pdo = db();
 
-    $profiles = $pdo->query('SELECT id, name, emoji, created_at FROM profiles ORDER BY created_at ASC LIMIT 200')->fetchAll();
-    $profiles = decorate_rows($profiles, ['id', 'name', 'emoji', 'created_at'], TABLES['profiles'], 'profiles');
+    $profiles = $pdo->query('SELECT id, name, emoji, avatar, created_at FROM profiles ORDER BY created_at ASC LIMIT 200')->fetchAll();
+    $profiles = decorate_rows($profiles, ['id', 'name', 'emoji', 'avatar', 'created_at'], TABLES['profiles'], 'profiles');
 
     $posts = $pdo->query('SELECT id, uid, text, workout, ts FROM posts ORDER BY ts DESC LIMIT 30')->fetchAll();
     $posts = decorate_rows($posts, ['id', 'uid', 'text', 'workout', 'ts'], TABLES['posts'], 'posts');
@@ -860,4 +877,78 @@ function bundle(string $method): void
     $comments = decorate_rows($comments, ['id', 'post_id', 'uid', 'text', 'ts'], TABLES['post_comments'], 'post_comments');
 
     out(['profiles' => $profiles, 'posts' => $posts, 'likes' => $likes, 'comments' => $comments]);
+}
+
+/* ============================== 图片上传 ==============================
+   POST api.php?path=/upload
+   Body: multipart/form-data，字段名 file（可重复传多张，最多 9 张）
+   返回: { urls: ["uploads/202612/ab12cd34ef.jpg", ...] }
+   只接受 jpg / png / webp，单张 ≤ 2MB；文件名随机，扩展名按真实类型决定，
+   不放原始文件名（防猜、防覆盖、防上传 php）。
+   注意：upload 目录要在网站目录下且 PHP 可写，Nginx 需放行 client_max_body_size。
+*/
+
+function handle_upload(string $method): void
+{
+    if ($method !== 'POST') {
+        fail('方法不允许', 405, 'method_not_allowed');
+    }
+    /* 必须登录才能传，避免被人当成免费图床 */
+    $u = auth_user(true);
+
+    if (!isset($_FILES['file'])) {
+        fail('没有收到文件', 400, 'no_file');
+    }
+    $files = $_FILES['file'];
+    /* 统一成数组形式，单文件也能处理 */
+    if (!is_array($files['name'])) {
+        $files = [
+            'name'     => [$files['name']],
+            'tmp_name' => [$files['tmp_name']],
+            'size'     => [$files['size']],
+            'error'    => [$files['error']],
+        ];
+    }
+    $n = count($files['name']);
+    if ($n < 1) {
+        fail('没有收到文件', 400, 'no_file');
+    }
+    if ($n > UPLOAD_MAX_COUNT) {
+        fail('一次最多传 ' . UPLOAD_MAX_COUNT . ' 张', 400, 'too_many');
+    }
+
+    $dir = __DIR__ . '/uploads/' . gmdate('Ym');
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+        fail('上传目录不可写，请给 uploads 目录 755 权限', 500, 'mkdir_failed');
+    }
+
+    $urls = [];
+    for ($i = 0; $i < $n; $i++) {
+        if ((int)$files['error'][$i] !== UPLOAD_ERR_OK) {
+            fail('第 ' . ($i + 1) . ' 张上传失败（错误码 ' . (int)$files['error'][$i] . '）', 400, 'upload_error');
+        }
+        $tmp = (string)$files['tmp_name'][$i];
+        if (!is_uploaded_file($tmp)) {
+            fail('非法的上传文件', 400, 'not_uploaded');
+        }
+        $size = (int)$files['size'][$i];
+        if ($size <= 0 || $size > UPLOAD_MAX_BYTES) {
+            fail('第 ' . ($i + 1) . ' 张超过 2MB', 400, 'too_large');
+        }
+        /* 用 getimagesize 判断真实类型，不信任客户端给的 MIME */
+        $info = @getimagesize($tmp);
+        if (!$info || !isset(UPLOAD_ALLOW[$info[2]])) {
+            fail('第 ' . ($i + 1) . ' 张不是 jpg/png/webp 图片', 400, 'bad_type');
+        }
+        $ext = UPLOAD_ALLOW[$info[2]];
+        $name = bin2hex(random_bytes(12)) . '.' . $ext;
+        $target = $dir . '/' . $name;
+        if (!@move_uploaded_file($tmp, $target)) {
+            fail('保存失败，请检查 uploads 目录权限', 500, 'move_failed');
+        }
+        @chmod($target, 0644);
+        $urls[] = 'uploads/' . gmdate('Ym') . '/' . $name;
+    }
+
+    out(['urls' => $urls], 200);
 }

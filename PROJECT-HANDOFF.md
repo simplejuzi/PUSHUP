@@ -44,6 +44,24 @@
 - 全 15 页遍历验证：5 主 tab 底栏显示、10 二级页底栏隐藏且都有返回；截图核对 settings/myposts/recs/library 返回键位置正常。
 - **v1.46 第二批功能**（已发布）：①**底栏滑块动画**：`#tabSlider` 玻璃滑块随 tab 平滑移动（`moveTabSlider()`/`refreshTabSlider()`，`.tab.on` 只变色不再自带背景），切主 tab 定位、二级页隐藏、resize/orientation 重算。②**数据页周环比**：`renderWeekCmp()` 在 `#kpis` 下渲染「本周 vs 上周」个数/天数对比 + 涨跌箭头 + 提示语（`weekStat(0,true)` vs `weekStat(1,false)`，注意 offset=1 是上周，因 `weekStartDay` 是减 offset*7）。③**周日首次打开弹本周周报**：`maybeShowSundayWeekReport()`，`getDay()===0` 且当天没弹过（`localStorage pushup_weekreport_seen`）且有数据才弹，开屏后 3.4s 弹 `openWeekReport()`。④**底栏手势**：`bindTabGestures()`（幂等，`__tgBound` 防重绑，初始化重试 8 次）——双击同一 tab 回顶部、长按「记录」展开添加面板补录、长按其它 tab 回顶部。
   - **踩坑**：`renderWeekCmp` 里直接调 `weekStat` 若运行期顺序不巧会抛 `ReferenceError` 打断整段主脚本（连带 bindTabGestures 不执行）；已加 `typeof weekStat==="function"` 守卫。
+- **v1.47 预览（本地未发布）——UI 改 COUI 风格 + 修切页闪动**：
+  - **视觉体系**：参照 `ItosEO/COUI-Kit` 的 Web 版 token（`Pages/style.css`）改为 ColorOS「凝光视效」。`:root`/`body.dark` 换中性表面（浅底 `#F8F9FB` / 卡 `#FFF` / 次级 `#EFF2F5`，深 `#000`/卡 `#1A1A1A`/副 `#333`）——**用户明确不要灰色背景，灰色底一律别用**；动作行 `.trow`、`.exp-box`、`.upd-log`、`.detail .di`、`.cel-compare`、`.sh-note`、`.ins-row`、`.workout-box`、`.fcms`、`.note-input` 已全部改白底+细边框，强调色默认 COUI 蓝 `#0080FF`/深色 `#1A8CFF`；`--radius:28px`、新增 `--radius-item:18px`/`--radius-pill:999px`。**8 套配色简化为只覆盖强调色**（底色统一中性，COUI 做法）。新增 `<style id="v147-coui">` 覆盖层：卡片 28、条目 18、胶囊按钮、细边框、柔阴影；日期条去彩边框；目标卡 idle 虚线改实线。
+  - **修闪动**：① 删 `.page{animation:fade}`（每次切页 `display` 变化重播动画＝闪的主因）；② `switchTab` + `socialOnEnter` 两处 `renderStats()/renderHistory()` 改为**数据签名缓存** `dataSigChanged(key,sig)`（`statsSig()`/`historySig()` 用 `_dataFingerprint()`+日期+主题+statDate/curMonth/selDate/REC_RANGE），内容没变就复用 DOM、变了才重建。签名在 `renderStats`/`renderHistory` **渲染成功后才写入**（`_markSig()`/末尾赋值），不能在开头写。
+- **v1.47 第三批（本地未发布）——体验修复 + 动态发图**：
+  - **记录页草稿**：`REC_DRAFT` + `saveRecordDraft()`（离开记录页时存）/`restoreRecordDraft()`（回来还原）/`clearRecordDraft()`（保存后清）；`_recSameAsSaved()` 判断是否真有改动。`switchTab` 开头调 save、record 分支 fillRecord 后调 restore；`saveRecord()` 两处 `saveAll()` 后调 clear。
+  - **补录日期保留**：record 分支改成 `else if(fromTabBar&&!REC_DRAFT){curDate=todayStr();}`（有草稿或非点底栏进入时都保留日期）。
+  - **弹窗全可滚**：`.sheet{max-height:88vh;max-height:88dvh;overflow-y:auto}`。
+  - **返回按钮统一**：`.bg-back` 38→36px、圆角13→12；`.back-btn` 40→36px、圆角13→12，三套视觉统一。
+  - **动态发图**：`POST_IMGS` 数组（≤9）、`pickPostImages()`/`onPostImagesPicked()`/`compressImage()`（canvas 压到长边 1080 q=0.65）/`renderPostImgs()`/`removePostImg()`/`clearPostImgs()`；`postImagesHTML(p)` 渲九宫格（`.pgrid.n1~n9`，1 张大图、2/4 两列、其余三列）；`openImageViewer(pid,idx)`/`ivGo()`/`closeImageViewer()` + `bindViewerGestures()`（pointer 事件：左右滑切换、双指缩放 1~4x、放大后单指拖动、轻点退出、滚轮缩放）。图片存 `workout.images`（不动后端表），云端拉取时归一化到 `p.images`。APP_VERSION v1.47。
+  - **v1.47 已部署到服务器**（2026-12-03）：`api.php` 已更新、`uploads/` 755 www:www、Nginx `pushup-27080.conf` 加了 `client_max_body_size 12m` + `location ^~ /pushup/uploads/`（禁执行脚本），`profiles.avatar` 列已存在。备份：`api.php.bak`、`pushup-27080.conf.bak_v147`。
+  - **宝塔面板访问方式（重要）**：`https://154.12.36.171:27000/<安全入口>`，**必须带浏览器 User-Agent 否则 404**；API 为 `POST /接口?action=方法` + `request_time`/`request_token=md5(time+md5(KEY))`。13.2 版 `/sites`、`/nginx`、`/database` 接口不可用；文件类接口可用（`CreateDir` 的 `path` 要传完整路径；`SaveFileBody` 不能创建新文件，需先 `CreateFile`）。
+  - **PHP 坑**：`api.php` 的 `route()` 在第 83 行就 exit，**任何 const/函数定义都必须写在它之前**，否则运行时 Undefined constant。
+  - **v1.47 图片头像**：`profiles.avatar` VARCHAR(191) 存 `uploads/xx.jpg`（空=用 emoji）；后端 TABLES/PATCH 白名单/insert_row/bundle 都已带 avatar；前端 `sAv()` 有图片就渲染 `<img class="av-img">` 否则 emoji；编辑弹窗「上传照片」复用 `uploadPostImages([blob])`；迁移脚本 `mysql/migrate-v1.47.sql`。
+  - **踩坑提醒**：改完 index.html 必须用 `node --check` 逐块检查 `<script>`（提取 4 个块分别 check），曾因多一个 `};` 整页白屏。
+  - **服务器访问**：宝塔 API 密钥已知，但**面板端口 8888 未对外开放**（只有 27022/27080/27443 三个 nginx 网站端口），宝塔 API 调用全 404。本机出口 IP `117.182.167.45`。部署脚本 `tools/deploy_upload.py` 已备好，端口通即可执行。
+  - **v1.47 图片改真上传**：后端 `mysql/api.php` 新增 `?path=/upload`（`handle_upload()`，登录才可传、只收 jpg/png/webp、单张≤2MB、最多9张、存 `uploads/年月/随机名`、只返回相对路径）；前端 `imgUrl(path)` 统一拼地址（兼容老 base64）、`POST_IMGS=[{blob,url,size}]`、`uploadPostImages()` 先传图再发正文、`syncPostBtn()` 离线置灰、`submitPost()` 离线直接拦截。**部署步骤见 `mysql/UPLOAD-DEPLOY.md`**（Nginx 必须 `client_max_body_size 12m` + 放行 uploads）。
+  - **v1.47 图片体积/存储/返回键三项加固**：`imgPlan(count)` 按张数选自适应压缩档位 + `IMG_BUDGET=850KB` 超预算 `recompressAll()` 再压；`compressImage(file,cb,opt)` 支持传 side/q；`sSave()` 加 `SOC_MAX_BYTES=3200KB`，超限从最旧动态删 images（云端可拉回）；`handleAppBack()` 开头先关 `#imgViewer`；`friendDays/rankRows` 加载态区分「加载中/未同步」。
+  - **注意**：`page-post`（详情页）是 v1.43 卡片化后的死代码，`switchTab("post")` 全文件 0 次调用；`openPostDetail()` 实际等于 `focusPost()`（只滚动定位到 feed 卡片）。别在详情页上花时间。
 - **旧仓库历史**：v1.44 `4d8abe3`（评论可回复某人，发布在迁库前）、v1.43 `521a5bc`（动态页卡片化重构）、v1.42 `c0c063b`（目标只算俯卧撑/自定义动作/彩蛋）。
 - 注：v1.45 是通过 Git Data API 提交到 PUSHUP/main 的（git push 因 github.com:443 超时不通）。本地目录 git 历史仍是旧 lite 历史，内容以 PUSHUP/main 为准。
 
