@@ -1,7 +1,7 @@
 # PUSHUP · 项目交接活文档（给接手的 AI / 开发者）
 
 > **这是本项目的唯一权威说明。** 换 AI 接手、改功能、修 bug 之前，先读完这份再动手。
-> 最后更新：**2026-11-25**，对应发布版本 **v1.46**（代码+发布均在 PUSHUP/main）。
+> 最后更新：**2026-12-03**，对应发布版本 **v1.49**（代码+发布均在 PUSHUP/main）。
 >
 > 旧的 v1.30 时代误导文档（`HANDOFF.md`、`HANDOFF-PROMPT.md`、`supabase.sql`、`supabase-proxy/`）
 > 已于 2026-11-25 **清理删除**（还写着 Supabase 反代、Lite 版、4 个 tab，容易误导）。
@@ -19,7 +19,7 @@
 | 发布仓库 | 同上 `simplejuzi/PUSHUP`，Release 发这里，App 检查更新也读这里的 `releases/latest` |
 | 旧仓库 | `simplejuzi/pushup-lite` 已设为**私有只读存档**，不再使用；原主线 `transition/legacy-upgrade` 的内容已迁到 PUSHUP/main |
 | 包名 / 签名 | `com.simplejuzi.pushup` / 调试密钥 `signing/debug.keystore`（指纹 `5E:9C:…:55:56`），可覆盖安装 |
-| 当前发布 | **v1.46**，versionCode `10017`，Service Worker 缓存 `pushup-transition-v18` |
+| 当前发布 | **v1.49**，versionCode `10020`，Service Worker 缓存 `pushup-transition-v21` |
 | 页面 | **5 个 tab**：记录 · 数据 · 历史 · 动态 · 我的（外加排行榜/消息/个人主页/动作库等二级页） |
 | 云端 | MySQL 8.0，接口 `http://154.12.36.171:27080/pushup/api.php`（宝塔服务器，见第 7 节） |
 
@@ -59,7 +59,20 @@
 
 **已修的小问题**：点赞列表去掉头像只留文字且 0 赞时固定占位；「动态 N」与编辑按钮垂直居中；点赞数字固定 13px 不跳；爱心只跳被点的那个；动作数量/体重/臂围大数字输入聚焦时不再有丑陋高亮框（全局 `input:focus` 已收窄到有边框的输入框）。
 
+## v1.49 本轮改动（2026-12-03，已发布）
+> 需求：用户反馈「顶上弹出的提示会被前置摄像头挖坑挡住」。根因：v1.48 的 `.sync-pill`（同步中…／已同步 ✓）是 `position:fixed;left:50%;top:14px`，而 v1.45 起 `StatusBar.overlaysWebView=true` + 透明状态栏让 WebView 铺到状态栏下方；**Android WebView 在这个模式下 `env(safe-area-inset-top)` 常返回 0**，原来那套 safe-area 留白全部失效。
+
+- **原生**：`native/PUSHUPBridge.java` 新增 `@PluginMethod getSafeTop()`，读 `WindowInsets.getSystemWindowInsetTop()` 与 `DisplayCutout.getSafeInsetTop()` 取较大值，转 dp 返回 `{value, px}`；两级兜底（`status_bar_height` 系统资源 → 24dp），`decorView.post()` 补偿首次未 attach。`.github/workflows/build-apk.yml` 的 styles.xml 注入加 `android:windowLayoutInDisplayCutoutMode=shortEdges`（竖屏明确允许内容延伸到挖孔区、由网页避让），并把注入改成「按项独立判断」，避免模板已含 `statusBarColor` 时整段被跳过。
+- **网页**：`index.html` 的 `:root` 新增 `--safe-top:env(safe-area-inset-top, 0px)`；全文 12 处 `env(safe-area-inset-top)` 统一换成 `var(--safe-top,0px)`（`.screen` 顶部留白、`.splash .brand`、`.iv-count`、`.pd-top/.ch-top`、`body.feed-lock .screen` 等）；`.sync-pill` 的 `top:14px` 改成 `calc(14px + var(--safe-top,0px))`。末尾新增 `<style id="v149-safe-top">`：二级页头部从固定 `height` 改成 `min-height + padding-top`，防止注入安全高度后被 `box-sizing` 吃掉、把标题和返回键压扁。
+- **注入链路**：末尾 `<script id="v149-safe-top-js">` —— **只在本机原生环境（Capacitor）生效**：先写 `--safe-top:26px` 保底（插件异步返回前就不会压到挖孔），再调 `PUSHUPBridge.getSafeTop()` 覆盖真实 dp（钳制 20~90px），0/300/1200ms 重试 + `resize`/`orientationchange`/`visibilitychange` 重取；浏览器 / PWA 保持 `env()` 原行为。对外留 `window.__setSafeTop(px)` 方便预览调试。
+- **验证**：6 个 script 块 `node --check` 全过；workflow 5 段 Python `ast.parse` 全过；`javac -encoding UTF-8` 无语法错误（只缺 Android SDK 依赖，预期）；无头 Chrome 实测 —— 浏览器环境胶囊 `top=14px` / 页面 `padding-top=4px`（与改前一致），模拟原生 34dp 时胶囊 `top=48px` / 页面 `38px` / `.pd-top` `min-height=84px` / `--safe-top=34px`。
+- **发布结果**：PUSHUP/main commit `e10fc1d8`（代码）＋ docs commit，构建 run `46969138382` 成功，Release id `466887132`，`releases/latest` 指向 v1.49。APK `PUSHUP-v1.49.apk` 4,165,301 字节，sha256 `9f1518f5…2ecd2`，签名 `5E:9C:…:55:56`，可覆盖安装。版本 5 处已同步（APP_VERSION / APP_CHANGELOG 3 条 / version.json / sw.js v21 / versionCode 10020）。
+- 历史坑（本次未动）：`index.html` 第 900 行 `.ch-top{...}` 缺选择器起始，那段是无效 CSS；聊天页头部样式实际由 v145 的 `.pd-top,.ch-top` 提供。以后改聊天页头部要先补齐这一行。
+
 ## 3. 当前进度（改之前先对齐）
+
+- **已发布 v1.48**（PUSHUP/main commit `70f7262e`，Release id `466846995`，`releases/latest` 指向它）：页面功能优化 1–5 + 仪式感动效 6–11 全量 + 动态滚动到底自动加载；versionCode `10019` / sw v20 / 更新说明 9 条。详见上方「v1.48 本轮改动」。
+- **已发布 v1.49**（PUSHUP/main commit `e10fc1d8`，Release id `466887132`）：打孔屏顶部安全区修复，versionCode `10020` / sw v21 / 更新说明 3 条，详见上方「v1.49 本轮改动」。
 
 - **已发布 v1.46**（PUSHUP/main commit `d1aa725`，Release id `458118537`，`releases/latest` 指向它）：= v1.45 全部 + 液态玻璃底栏（悬浮胶囊/强模糊/反光/滑动高亮滑块）+ 底栏只在 5 主 tab 显示 & 二级页补返回（myposts/recs/settings/library）+ 数据页周环比 + 周日首次弹本周周报 + 底栏双击回顶/长按记录补录。versionCode `10017` / sw v18 / 更新说明 5 条。
 - **已发布 v1.45**（PUSHUP/main commit `5b94ae7`，Release id `458063803`，`releases/latest` 指向它）：= v1.44 全部 + ①「被回复的人收到红点」（消息页「XXX 回复了你」，被回复人 uid 用零宽字符编进 comment 的 text，`replyTarget()`/`stripReplyMark()` 解析，notif 生成 `k:"reply"` 事件）；②**真沉浸式状态栏**（`setOverlaysWebView(true)` + 透明底 `#00000000`，页面 `--surface` 透上来无分割线；图标随主题明暗自动切；开屏/底栏/二级页按 safe-area 留白）。versionCode `10016` / sw v17 / 更新说明 2 条。
@@ -117,10 +130,11 @@
 
 | 文件 | 作用 / 改动入口 |
 |---|---|
-| `index.html` | **主战场**，全部前端。搜索关键函数/标识定位：`APP_VERSION`（版本号）、`APP_CHANGELOG`（更新日志）、`UPDATE_ENDPOINTS`（更新源）、`API_BASE_DEFAULT`（接口地址）、`sLoad/sSave`（本地数据）、`syncCloud`（同步）、`sendComment`（发评论/回复）、`renderFeed`/`postCardHtml`（动态卡片）、`v141-notif-js`（提醒）、`BADGES`/`EGGS`（成就/彩蛋） |
+| `index.html` | **主战场**，全部前端。搜索关键函数/标识定位：`APP_VERSION`（版本号）、`APP_CHANGELOG`（更新日志）、`UPDATE_ENDPOINTS`（更新源）、`API_BASE_DEFAULT`（接口地址）、`sLoad/sSave`（本地数据）、`syncCloud`（同步）、`sendComment`（发评论/回复）、`renderFeed`/`postCardHtml`（动态卡片）、`v141-notif-js`（提醒）、`BADGES`/`EGGS`（成就/彩蛋）、`--safe-top`/`v149-safe-top-js`（顶部安全区） |
 | `version.json` | 版本唯一来源：`version`/`tag`/`apk`/apkUrl/`changelog`。**必须与 `index.html` 的 `APP_VERSION` 一致** |
 | `sw.js` | Service Worker，缓存名 `pushup-transition-vNN`，每次发版递增（清旧缓存） |
-| `.github/workflows/build-apk.yml` | 构建 workflow（**仅 `workflow_dispatch` 手动触发**），里面写死 `versionCode 10017`。发布步骤 `if:false`，Release 要手动建 |
+| `.github/workflows/build-apk.yml` | 构建 workflow（**仅 `workflow_dispatch` 手动触发**），里面写死 `versionCode 10020`；v1.49 起注入 `windowLayoutInDisplayCutoutMode=shortEdges`。发布步骤 `if:false`，Release 要手动建 |
+| `native/PUSHUPBridge.java` | Capacitor 原生插件：`saveFile`/`installApk`/`setReminder`/`requestNotifyPermission`/`saveImage`，**v1.49 加 `getSafeTop()`** 读状态栏/挖孔安全高度（dp）。构建时由 workflow 拷进 android 工程并替换包名 |
 | `capacitor.config.json` / `package.json` | Capacitor 壳配置、包名、依赖、打包脚本 |
 | `mysql/api.php` / `schema.sql` / `config*.php` | 后端单文件接口与表结构。**表字段固定**（见第 7 节），加字段要动数据库，谨慎 |
 | `signing/debug.keystore` | 签名密钥，勿换，否则老用户无法覆盖安装 |
@@ -172,6 +186,7 @@
 ---
 
 ## 8. 已知问题 / 待办
+- 检查更新的 jsdelivr 镜像（第三兜底）有 CDN 缓存，发版后数小时内可能仍显示旧版本号；主用 GitHub API，不影响更新检测。
 - 提醒是**本地计算 + 依赖同步**，不是服务器推送：对方要打开 App 同步到新评论后才会看到红点。
 - 目前是 `assembleDebug` + 调试密钥（`debuggable=true`）；上架正式商店需改 release 构建和隐私政策，但按用户约定「上架前三项不要提、找回密码不做」。
 - 旧 Supabase 账号未迁移，库 0 用户，用户需重新注册。
