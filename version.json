@@ -2,7 +2,7 @@
   "version": "1.47",
   "tag": "v1.47",
   "apk": "PUSHUP-v1.47.apk",
-  "apkUrl": "https://github.com/simplejuzi/PUSHUP/releases/download/v1.47/PUSHUP-v1.47.apk",
+  "apkUrl": "http://154.12.36.171:27080/pushup/PUSHUP-v1.47.apk",
   "changelog": [
     "全新视觉：换成 ColorOS 风格的蓝色主题，大圆角卡片 + 细边框 + 柔和阴影",
     "发动态可以带图片了（最多 9 张），点开能全屏看、左右滑动、双指缩放",
