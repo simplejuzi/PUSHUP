@@ -2652,12 +2652,13 @@ const lvCls={"入门":"b","进阶":"i","高阶":"a"};
 const isTime=u=>u==="秒";
 
 /* ============ v1.1：版本、主题、更新 ============ */
-const APP_VERSION="v1.49";
+const APP_VERSION="v1.50";
 /* 应用内更新日志：与 version.json 的 changelog 完全一致（只写本版本） */
 const APP_CHANGELOG=[
-  "修复顶部「同步中…／已同步」提示被前置摄像头挖孔挡住",
-  "顶部提示、开屏、图片查看器等统一按屏幕安全区避让，刘海/打孔屏都看得清",
-  "详情页、聊天页顶部标题不会再被状态栏挤扁"
+  "修复更换头像后不显示：登录、打开资料不会再清掉刚换的照片",
+  "只改昵称或表情时，已有的图片头像会保留",
+  "头像图片加载失败时显示默认表情，不再是空白",
+  "同步别人的头像更稳，降级查询不再漏掉头像字段"
 ];
 /* 过渡版 v1.29：这个包覆盖安装在原 PUSHUP App 上，包名是 com.simplejuzi.pushup。
    更新检查必须继续指向原仓库 simplejuzi/PUSHUP，否则收不到后续版本。
@@ -4758,7 +4759,7 @@ function saveProfileEdit(){
       if(pendingAvatar&&/^blob:/.test(pendingAvatar)){try{URL.revokeObjectURL(pendingAvatar);}catch(e){}}
       pendingAvatar=path;
       busy(false);
-      return av===AVATAR&&nm===NICKNAME&&path===((sMe()||{}).avatar||"")?doProfileSave(nm,av,path):doProfileSave(nm,av,path);
+      return doProfileSave(nm,av,path);
     }).catch(function(e){
       busy(false);
       toast((e&&e.message)||"头像上传失败，稍后再试",3600);
@@ -4766,19 +4767,22 @@ function saveProfileEdit(){
     });
   }
   const curAv=(sMe()||{}).avatar||"";
+  /* v1.50：没换新照片、只改昵称/emoji 时也要把已有图片头像带下去，
+     否则 doProfileSave 的 avPath 为空会把头像清掉 */
+  const keepAv=/^(uploads\/|https?:\/\/)/i.test(pendingAvatar||"")?pendingAvatar:"";
   if(nm===NICKNAME&&av===AVATAR&&(pendingAvatar||"")===curAv){closeProfileEdit();return Promise.resolve(true);}
   /* v1.12：保存前先问一次数据库，名字被别人占着就不让保存
      （以前是先写本地再回滚，界面上会先闪一下新名字） */
-  if(!(CLOUD()&&me0&&typeof cloudNameTaken==="function")) return Promise.resolve(doProfileSave(nm,av));
+  if(!(CLOUD()&&me0&&typeof cloudNameTaken==="function")) return Promise.resolve(doProfileSave(nm,av,keepAv));
   const check=cloudNameTaken(nm,me0?me0.id:"");
   busy(true);
   return check.then(function(taken){
     busy(false);
     if(taken){toast("这个名称已经有人用了，换一个");return false;}
-    return doProfileSave(nm,av);
+    return doProfileSave(nm,av,keepAv);
   }).catch(function(){
     busy(false);
-    return doProfileSave(nm,av);        /* 云端查不了（没网 / 没登录）就先按本机结果保存 */
+    return doProfileSave(nm,av,keepAv);        /* 云端查不了（没网 / 没登录）就先按本机结果保存 */
   });
 }
 /* 真正落本地 + 上行云端。avPath：图片头像路径（空 = 用 emoji） */
@@ -5753,13 +5757,22 @@ function sSave(){
 }
 function sMe(){const s=sLoad();return s.users.find(u=>u.id===s.session)||null;}
 function sUser(id){return sLoad().users.find(u=>u.id===id)||{id:id,name:"已注销",emoji:"👤",avatar:""};}
-/* v1.47：头像 = 上传的图片（u.avatar 是 uploads/xx.jpg）优先，没有就回退 emoji */
+/* v1.47：头像 = 上传的图片（u.avatar 是 uploads/xx.jpg）优先，没有就回退 emoji
+   v1.50：图片加载失败时回退成 emoji，不再留一个空白的头像位 */
 function sAv(u){
   const av=(u&&u.avatar)||"";
+  const emo=sEsc((u&&(u.emoji||av))||"💪");
   if(av&&/^(uploads\/|https?:\/\/)/i.test(av)){
-    return '<img class="av-img" src="'+sEsc(imgUrl(av))+'" alt="" onerror="this.style.display=\'none\'">';
+    return '<img class="av-img" src="'+sEsc(imgUrl(av))+'" alt="" data-emoji="'+emo+'" onerror="sAvFallback(this)">';
   }
-  return '<span>'+sEsc((u&&(u.emoji||av))||"💪")+'</span>';
+  return '<span>'+emo+'</span>';
+}
+/* 图片 404 / 明文被拦时把 <img> 换成 emoji 文本，避免头像位置全空白 */
+function sAvFallback(img){
+  if(!img||!img.parentNode)return;
+  const s=document.createElement("span");
+  s.textContent=img.getAttribute("data-emoji")||"💪";
+  img.parentNode.replaceChild(s,img);
 }
 /* v1.5：昵称唯一。本地缓存里覆盖所有从云端拉下来的资料，先本地查；云端再查一次防缓存过期 */
 /* 邮箱打码：ab***@qq.com */
@@ -6006,18 +6019,25 @@ function sbUpsertProfile(u){
    原因：登录只把名字写进 s.users，而这两个界面读的是本机的 NICKNAME / AVATAR，
    它们只由「编辑个人资料」写入，登录流程从来没同步过。
    现在登录、注册、恢复会话、打开编辑弹窗都会以账号资料为准刷一次。 */
-function applyAccountProfile(name,emoji,force){
+function applyAccountProfile(name,emoji,force,avatarPath){
   let changed=false;
   const nm=String(name||"").trim().slice(0,12);
   if(nm&&(force||NICKNAME!==nm)){NICKNAME=nm;changed=true;}
-  /* Lite：头像就是一个 emoji 字符，不再有图片；空值就回默认 */
+  /* v1.50：v1.11 这里写着「Lite 版头像就是 emoji，不再有图片」，会无条件
+     me.avatar="" —— 登录 / 恢复会话 / 打开编辑资料时把刚换的图片头像清掉。
+     现在传入云端路径就用云端值，没传就保留本机值；avatar 变化也参与重渲染。 */
   const em=String(emoji||"").trim();
   const next=em||DEFAULT_AVATAR;
   if(AVATAR!==next){AVATAR=next;changed=true;}
+  let me=null;try{me=sMe();}catch(e){}
+  const avNext=(typeof avatarPath==="string")
+    ? (/^(uploads\/|https?:\/\/)/i.test(avatarPath)?avatarPath:"")
+    : ((me&&me.avatar)||"");
+  if(me&&(me.avatar||"")!==avNext)changed=true;
   if(!changed)return false;
   try{localStorage.setItem(AKEY,AVATAR);localStorage.setItem(NKEY,NICKNAME);}catch(e){}
   try{
-    const me=sMe();if(me){me.name=NICKNAME;me.emoji=AVATAR;me.avatar="";sSave();}
+    if(me){me.name=NICKNAME;me.emoji=AVATAR;me.avatar=avNext;sSave();}
     renderProfile();renderMeCard();renderFeedMe();
     const fp=document.getElementById("page-feed");
     if(fp&&fp.classList.contains("on")&&typeof renderFeed==="function")renderFeed();
@@ -6033,12 +6053,9 @@ function pullMyProfile(){
     .then(function(a){
       const p=Array.isArray(a)?a[0]:null;
       if(!p)return false;
-      /* v1.47：图片头像也要一起同步 */
-      try{
-        const me=sLoad().users.find(function(x){return x&&x.id===uid;});
-        if(me){me.avatar=(p.avatar&&/^(uploads\/|https?:\/\/)/i.test(p.avatar))?p.avatar:"";sSave();}
-      }catch(e){}
-      return applyAccountProfile(p.name,p.emoji,true);
+      /* v1.50：云端图片头像直接交给 applyAccountProfile 统一写入，
+         不再「先写 me.avatar、再被老逻辑清空」 */
+      return applyAccountProfile(p.name,p.emoji,true,p.avatar||"");
     }).catch(function(){return false;});
 }
 /* 改资料必须 PATCH 已有行：sbUpsertProfile 用的是 ignore-duplicates，
@@ -6139,7 +6156,7 @@ function cloudLogin(email,pass){
 let _rpcOff=false;
 function pullFour(){
   return Promise.all([
-    sbFetch("/rest/v1/profiles?select=id,name,emoji&limit=200"),
+    sbFetch("/rest/v1/profiles?select=id,name,emoji,avatar&limit=200"),
     sbFetch("/rest/v1/posts?select=id,uid,text,workout,ts&order=ts.desc&limit=30"),
     sbFetch("/rest/v1/post_likes?select=post_id,uid,ts&limit=800"),
     sbFetch("/rest/v1/post_comments?select=id,post_id,uid,text,ts&order=ts.asc&limit=800")
@@ -6164,10 +6181,12 @@ function syncCloud(){
     if(ps)ps.forEach(function(p){
       /* 对方改了昵称 / 头像（emoji）也要同步过来 */
       let u=s.users.find(function(x){return x.id===p.id;});
-      if(!u){s.users.push({id:p.id,name:p.name,pass:"",emoji:p.emoji||DEFAULT_AVATAR,avatar:""});}
+      const pAv=(p.avatar&&/^(uploads\/|https?:\/\/)/i.test(p.avatar))?p.avatar:"";
+      if(!u){s.users.push({id:p.id,name:p.name,pass:"",emoji:p.emoji||DEFAULT_AVATAR,avatar:pAv});}
       else{ if(p.name)u.name=p.name; u.emoji=p.emoji||DEFAULT_AVATAR;
-            /* v1.47：别人的图片头像也要同步下来 */
-            u.avatar=(p.avatar&&/^(uploads\/|https?:\/\/)/i.test(p.avatar))?p.avatar:""; }
+            /* v1.47 同步别人的图片头像；v1.50：服务端没返回 avatar 字段时
+               （老接口 / 降级四表）保留本机已同步的值，别误清 */
+            if(Object.prototype.hasOwnProperty.call(p,"avatar"))u.avatar=pAv; }
     });
     /* v1.32：以云端 profiles 为准剔除本机历史假账号。
        以前合并只增不删，localRegister() 本地建号（id 为 u... 开头）会永远留在 s.users，
