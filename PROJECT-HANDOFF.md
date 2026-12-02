@@ -1,7 +1,7 @@
 # PUSHUP · 项目交接活文档（给接手的 AI / 开发者）
 
 > **这是本项目的唯一权威说明。** 换 AI 接手、改功能、修 bug 之前，先读完这份再动手。
-> 最后更新：**2026-12-03**，对应发布版本 **v1.49**（代码+发布均在 PUSHUP/main）。
+> 最后更新：**2026-12-03**，对应发布版本 **v1.50**（代码+发布均在 PUSHUP/main）。
 >
 > 旧的 v1.30 时代误导文档（`HANDOFF.md`、`HANDOFF-PROMPT.md`、`supabase.sql`、`supabase-proxy/`）
 > 已于 2026-11-25 **清理删除**（还写着 Supabase 反代、Lite 版、4 个 tab，容易误导）。
@@ -19,7 +19,7 @@
 | 发布仓库 | 同上 `simplejuzi/PUSHUP`，Release 发这里，App 检查更新也读这里的 `releases/latest` |
 | 旧仓库 | `simplejuzi/pushup-lite` 已设为**私有只读存档**，不再使用；原主线 `transition/legacy-upgrade` 的内容已迁到 PUSHUP/main |
 | 包名 / 签名 | `com.simplejuzi.pushup` / 调试密钥 `signing/debug.keystore`（指纹 `5E:9C:…:55:56`），可覆盖安装 |
-| 当前发布 | **v1.49**，versionCode `10020`，Service Worker 缓存 `pushup-transition-v21` |
+| 当前发布 | **v1.50**，versionCode `10021`，Service Worker 缓存 `pushup-transition-v22` |
 | 页面 | **5 个 tab**：记录 · 数据 · 历史 · 动态 · 我的（外加排行榜/消息/个人主页/动作库等二级页） |
 | 云端 | MySQL 8.0，接口 `http://154.12.36.171:27080/pushup/api.php`（宝塔服务器，见第 7 节） |
 
@@ -69,7 +69,28 @@
 - **发布结果**：PUSHUP/main commit `e10fc1d8`（代码）＋ docs commit，构建 run `46969138382` 成功，Release id `466887132`，`releases/latest` 指向 v1.49。APK `PUSHUP-v1.49.apk` 4,165,301 字节，sha256 `9f1518f5…2ecd2`，签名 `5E:9C:…:55:56`，可覆盖安装。版本 5 处已同步（APP_VERSION / APP_CHANGELOG 3 条 / version.json / sw.js v21 / versionCode 10020）。
 - 历史坑（本次未动）：`index.html` 第 900 行 `.ch-top{...}` 缺选择器起始，那段是无效 CSS；聊天页头部样式实际由 v145 的 `.pd-top,.ch-top` 提供。以后改聊天页头部要先补齐这一行。
 
+## v1.50 本轮改动（2026-12-03，已发布）
+> 需求：用户「更换了个头像，不显示」。排查确认**服务器完全正常**：云端 `profiles.avatar` 已存 `uploads/202612/d5d2…jpg`，图片直连返回 200 image/jpeg（11,140 字节，Nginx 静态缓存规则已生效），新版 `api.php` 的 `/upload` 路由与 `avatar` 列也都在。问题在 App 端 v1.11 留下的老逻辑。
+
+**根因**
+- `applyAccountProfile()`（登录 / 恢复会话 / 打开编辑资料都会跑）里有一句 `me.avatar=""`，注释还写着「Lite 版头像就是 emoji，不再有图片」，v1.47 加图片头像时漏改。
+- `pullMyProfile()` 是「先从云端正确读到 avatar → 再被 applyAccountProfile 清空」，所以刚换的头像一刷新就没。
+
+**改动（全在 index.html）**
+- `applyAccountProfile(name,emoji,force,avatarPath)` 加第 4 参：传云端路径就用云端值，没传就保留本机；avatar 变化也参与 `changed` 判断，保证重渲染。
+- `pullMyProfile()` 改为把 `p.avatar` 直接传给 `applyAccountProfile`，去掉原来那次重复写入。
+- `saveProfileEdit()` 没选新照片的分支用 `keepAv` 把已有图片路径传进 `doProfileSave`（原来 3 处 `doProfileSave(nm,av)` 会清空头像）；顺手删掉一个两边相同的冗余三元。
+- `sAv()` 图片加载失败时用 `sAvFallback(img)` 换成 emoji 文本，不再留空白头像位。
+- **他人头像体检**：`pullFour()` 降级查询补 `avatar` 字段（原来 `select=id,name,emoji` 返回的行没有 avatar）；`syncCloud()` 新建他人用户时带上 `p.avatar`，且服务端没返回 avatar 字段时保留本机已同步值，不再误清。
+
+**验证**
+- 6 个 script 块 `node --check` 全过。
+- 无头 Chrome 实测：登录后本机头像保留、云端路径正确覆盖、云端为空时清空、`<img src>` 拼成 `http://…/pushup/uploads/…`、只改名时头像保留、换回 emoji 时清空、加载失败回退 `<span>🐨</span>`。
+- **发布结果**：PUSHUP/main 代码 commit `999e4adb` ＋ docs commit，构建 run `46976437646` 成功，Release id `466930013`，`releases/latest` 指向 v1.50。APK `PUSHUP-v1.50.apk` 4,165,855 字节，sha256 `eefa58db…20b1`，签名 `5E:9C:…:55:56`，可覆盖安装。版本 5 处已同步（APP_VERSION / APP_CHANGELOG 4 条 / version.json / sw.js v22 / versionCode 10021）。
+
 ## 3. 当前进度（改之前先对齐）
+
+- **已发布 v1.50**（PUSHUP/main 代码 commit `999e4adb`，Release id `466930013`）：修复换头像不显示，versionCode `10021` / sw v22 / 更新说明 4 条，详见上方「v1.50 本轮改动」。
 
 - **已发布 v1.48**（PUSHUP/main commit `70f7262e`，Release id `466846995`，`releases/latest` 指向它）：页面功能优化 1–5 + 仪式感动效 6–11 全量 + 动态滚动到底自动加载；versionCode `10019` / sw v20 / 更新说明 9 条。详见上方「v1.48 本轮改动」。
 - **已发布 v1.49**（PUSHUP/main commit `e10fc1d8`，Release id `466887132`）：打孔屏顶部安全区修复，versionCode `10020` / sw v21 / 更新说明 3 条，详见上方「v1.49 本轮改动」。
@@ -130,10 +151,10 @@
 
 | 文件 | 作用 / 改动入口 |
 |---|---|
-| `index.html` | **主战场**，全部前端。搜索关键函数/标识定位：`APP_VERSION`（版本号）、`APP_CHANGELOG`（更新日志）、`UPDATE_ENDPOINTS`（更新源）、`API_BASE_DEFAULT`（接口地址）、`sLoad/sSave`（本地数据）、`syncCloud`（同步）、`sendComment`（发评论/回复）、`renderFeed`/`postCardHtml`（动态卡片）、`v141-notif-js`（提醒）、`BADGES`/`EGGS`（成就/彩蛋）、`--safe-top`/`v149-safe-top-js`（顶部安全区） |
+| `index.html` | **主战场**，全部前端。搜索关键函数/标识定位：`APP_VERSION`（版本号）、`APP_CHANGELOG`（更新日志）、`UPDATE_ENDPOINTS`（更新源）、`API_BASE_DEFAULT`（接口地址）、`sLoad/sSave`（本地数据）、`syncCloud`（同步）、`sendComment`（发评论/回复）、`renderFeed`/`postCardHtml`（动态卡片）、`v141-notif-js`（提醒）、`BADGES`/`EGGS`（成就/彩蛋）、`--safe-top`/`v149-safe-top-js`（顶部安全区）、`sAv`/`sAvFallback`/`applyAccountProfile`（头像） |
 | `version.json` | 版本唯一来源：`version`/`tag`/`apk`/apkUrl/`changelog`。**必须与 `index.html` 的 `APP_VERSION` 一致** |
 | `sw.js` | Service Worker，缓存名 `pushup-transition-vNN`，每次发版递增（清旧缓存） |
-| `.github/workflows/build-apk.yml` | 构建 workflow（**仅 `workflow_dispatch` 手动触发**），里面写死 `versionCode 10020`；v1.49 起注入 `windowLayoutInDisplayCutoutMode=shortEdges`。发布步骤 `if:false`，Release 要手动建 |
+| `.github/workflows/build-apk.yml` | 构建 workflow（**仅 `workflow_dispatch` 手动触发**），里面写死 `versionCode 10021`；v1.49 起注入 `windowLayoutInDisplayCutoutMode=shortEdges`。发布步骤 `if:false`，Release 要手动建 |
 | `native/PUSHUPBridge.java` | Capacitor 原生插件：`saveFile`/`installApk`/`setReminder`/`requestNotifyPermission`/`saveImage`，**v1.49 加 `getSafeTop()`** 读状态栏/挖孔安全高度（dp）。构建时由 workflow 拷进 android 工程并替换包名 |
 | `capacitor.config.json` / `package.json` | Capacitor 壳配置、包名、依赖、打包脚本 |
 | `mysql/api.php` / `schema.sql` / `config*.php` | 后端单文件接口与表结构。**表字段固定**（见第 7 节），加字段要动数据库，谨慎 |
