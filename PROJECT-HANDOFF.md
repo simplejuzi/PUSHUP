@@ -35,6 +35,30 @@
 
 ---
 
+
+## v1.48 本轮改动（2026-12-03）
+> 参考 ScreenBench UI 库的一次批量体验升级，全部落在 `index.html` 末尾独立的 `<style id="v148-style">` + `<script id="v148-js">` 块，尽量包装原函数而不改老逻辑。
+
+**页面功能**
+- 记录页「今日目标」：`#goalCard` 内新增圆环 SVG（`#goalRingFill`/`#goalRingPct`），周长 `C=2π×34≈213.6`；包装 `renderGoal()` 同步进度与百分比数字滚动。
+- 数据页空态：`renderStats()` 无训练量时渲染 `.data-empty`（浮动插画 + 引导文案 + 「去记录第一组」按钮）。
+- 动态页顶部：原来 4 个按钮 → 消息 / 更多(`#feedMoreBtn`) / 发动态；排行榜、找朋友、我的动态收进 `.feed-menu`，`toggleFeedMenu()/closeFeedMenu()` 控制，点外部自动关。
+- 数字逐位滚动：包装 `renderStats()` 后给 `#kpis .v`/`.stat3 .v` 套 `.odo` 逐字符入场。
+- 图表视图：数据页加 `#chartSwitch`（柱状图/热力图），`drawHeat()` 画近 12 周 84 格热力（补周一前置空格），`pickHeatDay()` 点了跳历史页。
+- 动态自动加载：删掉「展开看看」按钮，改 `feedLoadMore()`（每次 +10）+ `bindFeedAutoLoad()` 监听 `.feed-scroll` 滚动到底 180px 触发，带 loading 与到底提示。
+
+**仪式感动效**
+- 保存记录：包装 `toast()`，命中保存类文案弹 `.save-check` 打勾回弹。
+- 彩蛋：`#eggModal` 蛋晃动→裂开→光扫；稀有/传说加 `.rare` 金色光。
+- 周报：`openWeekReport()` 后给图片容器加 `.week-receipt` 小票锯齿 + 撕纸入场。
+- 成就徽章：`badgeFx()` 翻牌 + 5 颗粒子飞散。
+- 同步状态：包装 `syncCloud()`，`syncPill()` 顶部胶囊「同步中…→已同步 ✓／离线」。
+- 桌面底栏：`bindDock()` 鼠标靠近时相邻 tab 轻微放大（仅 ≥700px + pointer:fine）。
+
+**兜底经验（重要）**：无头 Chrome 的 rAF / CSS transition 不推进，圆环 `strokeDashoffset`、百分比数字、`.odo` 数字会停在初值（0% / 不可见）。全部加了 `setTimeout` 落定兜底（圆环 1.2s、百分比 1s、odo 1.4s）。以后写数字/圆环动效都要带兜底。
+
+**已修的小问题**：点赞列表去掉头像只留文字且 0 赞时固定占位；「动态 N」与编辑按钮垂直居中；点赞数字固定 13px 不跳；爱心只跳被点的那个；动作数量/体重/臂围大数字输入聚焦时不再有丑陋高亮框（全局 `input:focus` 已收窄到有边框的输入框）。
+
 ## 3. 当前进度（改之前先对齐）
 
 - **已发布 v1.46**（PUSHUP/main commit `d1aa725`，Release id `458118537`，`releases/latest` 指向它）：= v1.45 全部 + 液态玻璃底栏（悬浮胶囊/强模糊/反光/滑动高亮滑块）+ 底栏只在 5 主 tab 显示 & 二级页补返回（myposts/recs/settings/library）+ 数据页周环比 + 周日首次弹本周周报 + 底栏双击回顶/长按记录补录。versionCode `10017` / sw v18 / 更新说明 5 条。
@@ -53,6 +77,8 @@
   - **弹窗全可滚**：`.sheet{max-height:88vh;max-height:88dvh;overflow-y:auto}`。
   - **返回按钮统一**：`.bg-back` 38→36px、圆角13→12；`.back-btn` 40→36px、圆角13→12，三套视觉统一。
   - **动态发图**：`POST_IMGS` 数组（≤9）、`pickPostImages()`/`onPostImagesPicked()`/`compressImage()`（canvas 压到长边 1080 q=0.65）/`renderPostImgs()`/`removePostImg()`/`clearPostImgs()`；`postImagesHTML(p)` 渲九宫格（`.pgrid.n1~n9`，1 张大图、2/4 两列、其余三列）；`openImageViewer(pid,idx)`/`ivGo()`/`closeImageViewer()` + `bindViewerGestures()`（pointer 事件：左右滑切换、双指缩放 1~4x、放大后单指拖动、轻点退出、滚轮缩放）。图片存 `workout.images`（不动后端表），云端拉取时归一化到 `p.images`。APP_VERSION v1.47。
+  - **v1.47 体检修复（4处）**：① `.cell.future` 写死 `#F4F6F8` 导致深色下日历全白 → `var(--soft)`；② `.wcmp-cell` 灰底太突兀 → `rgba(0,0,0,.025)`+边框，深色 `rgba(255,255,255,.05)`；③ 键盘收起底栏不恢复 → `bindKeyboardTabbar` resize 改为只看 `kbOpen`，不再看焦点；④ 周环比空白 → `weekStat` 在第 3 个 script 块定义，初始化时未就绪 → 用 `setTimeout(renderWeekCmp,0/300)` 补渲染。
+  - **重要结构认知**：index.html 有 4 个 `<script>` 块，跨块依赖（函数在第 3/4 块定义、第 1 块调用）必须用 `setTimeout` 延迟，否则静默失败。
   - **v1.47 已部署到服务器**（2026-12-03）：`api.php` 已更新、`uploads/` 755 www:www、Nginx `pushup-27080.conf` 加了 `client_max_body_size 12m` + `location ^~ /pushup/uploads/`（禁执行脚本），`profiles.avatar` 列已存在。备份：`api.php.bak`、`pushup-27080.conf.bak_v147`。
   - **宝塔面板访问方式（重要）**：`https://154.12.36.171:27000/<安全入口>`，**必须带浏览器 User-Agent 否则 404**；API 为 `POST /接口?action=方法` + `request_time`/`request_token=md5(time+md5(KEY))`。13.2 版 `/sites`、`/nginx`、`/database` 接口不可用；文件类接口可用（`CreateDir` 的 `path` 要传完整路径；`SaveFileBody` 不能创建新文件，需先 `CreateFile`）。
   - **PHP 坑**：`api.php` 的 `route()` 在第 83 行就 exit，**任何 const/函数定义都必须写在它之前**，否则运行时 Undefined constant。
