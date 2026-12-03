@@ -1687,8 +1687,14 @@ body.dark .tabbar{border-color:rgba(255,255,255,.18)}
 .pgrid.n2,.pgrid.n4{grid-template-columns:1fr 1fr}
 .pgrid.n3,.pgrid.n5,.pgrid.n6,.pgrid.n7,.pgrid.n8,.pgrid.n9{grid-template-columns:repeat(3,1fr)}
 .pgrid .pcell{position:relative;aspect-ratio:1;background:var(--soft);cursor:pointer;overflow:hidden}
-.pgrid.n1 .pcell{aspect-ratio:auto}
+.pgrid.n1 .pcell{aspect-ratio:4/3}   /* v1.52：单图加载失败也不塌成一条灰横条 */
 .pgrid.n1 .pcell img{max-height:340px;object-fit:cover}
+/* v1.52：图片实在取不到时显示可点按重试的占位，不再是半透明破图图标 */
+.pgrid .pimg-ph,.iv-slide .pimg-ph{position:absolute;inset:0;display:flex;flex-direction:column;
+  gap:5px;align-items:center;justify-content:center;background:var(--soft);
+  color:var(--muted);font-size:11px;line-height:1.4;text-align:center;padding:8px}
+.pgrid .pimg-ph span,.iv-slide .pimg-ph span{font-size:21px;opacity:.6}
+.iv-slide{position:relative}
 .pgrid .pcell img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .18s}
 .pgrid .pcell:active img{transform:scale(1.02)}
 /* 多图角标（第 9 张上显示 +N） */
@@ -2652,13 +2658,14 @@ const lvCls={"入门":"b","进阶":"i","高阶":"a"};
 const isTime=u=>u==="秒";
 
 /* ============ v1.1：版本、主题、更新 ============ */
-const APP_VERSION="v1.51";
+const APP_VERSION="v1.52";
 /* 应用内更新日志：与 version.json 的 changelog 完全一致（只写本版本） */
 const APP_CHANGELOG=[
-  "头像改成本机缓存显示，换完立刻能看到，不再受网络加载影响",
-  "云端已有的头像会自动补缓存，登录后也能正常显示",
-  "头像加载失败会先重试一次，实在不行才显示默认表情",
-  "同步不再老是弹「已同步」，只有没网络时才提示一次"
+  "发动态 9 张图现在能全部上传，不再只存 1 张",
+  "动态图片改用本机缓存，加载失败会重试并显示占位",
+  "今日目标卡片排版修好，彩蛋条不再把文字挤成竖排",
+  "数据页数字改成从 0 一路跳到实际值，每次进入都会重播",
+  "周环比数字也跟着递增，大图查看器加载更稳"
 ];
 /* 过渡版 v1.29：这个包覆盖安装在原 PUSHUP App 上，包名是 com.simplejuzi.pushup。
    更新检查必须继续指向原仓库 simplejuzi/PUSHUP，否则收不到后续版本。
@@ -2913,6 +2920,9 @@ function switchTab(name,fromTabBar){
   if(name!=="post")hidePdBar();          /* 评论条只在详情页出现 */
   /* v1.47：数据/历史页加签名缓存——内容没变就不重建 DOM，避免切页时"刷一下"的闪 */
   if(name==="data"&&dataSigChanged("stats",statsSig()))renderStats();
+  /* v1.52：v1.47 签名缓存让数据没变时不重建 DOM，数字跳动也就永远不重播
+     （启动那次在记录页后台就播完了）。切进数据页始终补一次，playOdo 去重。 */
+  if(name==="data")setTimeout(function(){try{window.playOdo&&window.playOdo();}catch(e){}},60);
   if(name==="history"&&dataSigChanged("history",historySig()))renderHistory();
   if(name==="library")renderLibrary();
   if(name==="record")pullRecordsThrottled();   /* 预览优化：数据/历史是纯本地计算，切 tab 不拉云端 */
@@ -6938,8 +6948,9 @@ function refreshFeedNow(){
 var POST_IMGS=[];            /* 发动态待上传的图片 dataURL（最多 9） */
 /* 长边 1080、质量 0.65 —— 单张约 100~180KB；图片直接存进 workout JSON，
    列表接口会一起返回，压得小一点才不会拖慢动态加载 */
-/* 图片体积预算：服务端（Nginx）默认请求体上限约 1MB，base64 还会膨胀 33%，
-   所以按张数自适应压缩，保证整条动态的总大小落在安全区 */
+/* 图片体积预算：v1.47 起是 multipart 直传（不再是 base64，不会膨胀 33%）。
+   服务端单张限 2MB、Nginx 默认请求体 1MB，按张数自适应压缩后把整条动态
+   控制在 850KB 内，给 multipart 开销留足余量，9 张也不会被 413 拒。 */
 var IMG_MAX=9, IMG_SIDE=1080, IMG_Q=.65;
 var IMG_BUDGET=850*1024;          /* 单条动态图片总预算（字节，按 base64 长度算） */
 function imgPlan(count){
@@ -7074,7 +7085,11 @@ function uploadPostImages(blobs){
   if(!items.length)return Promise.resolve([]);
   if(!CLOUD())return Promise.reject(new Error("还没配置接口地址，图片传不上去"));
   var fd=new FormData();
-  items.forEach(function(it,i){fd.append("file",it.blob,"img"+i+".jpg");});
+  /* v1.52：字段名必须是 file[]。之前 9 张全 append 到同一个 "file"，
+     PHP 的 $_FILES 同名多文件只保留最后一份，服务端只返回 1 个路径。
+     PHP 会把 file[] 归一成 $_FILES['file'] 且各字段为数组，服务端现有
+     handle_upload 的多文件分支即可正确处理，无需重部署 api.php。 */
+  items.forEach(function(it,i){fd.append("file[]",it.blob,"img"+i+".jpg");});
   var headers={};
   if(typeof SB_TOKEN!=="undefined"&&SB_TOKEN)headers["Authorization"]="Bearer "+SB_TOKEN;
   var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
@@ -7084,7 +7099,15 @@ function uploadPostImages(blobs){
       if(timer)clearTimeout(timer);
       return r.json().catch(function(){return {};}).then(function(j){
         if(!r.ok||!j||!Array.isArray(j.urls)){
-          throw new Error((j&&j.message)||("上传失败 HTTP "+r.status));
+          var msg=(j&&j.message)||"";
+          if(r.status===413)msg="图片太大，请少选几张再发";
+          else if(!msg&&!r.ok)msg="图片上传失败（HTTP "+r.status+"）";
+          throw new Error(msg||"图片上传失败，稍后再试");
+        }
+        /* 体检：数量对不上要让用户知道，避免「发了 9 张只显示 1 张」又是静默失败 */
+        if(j.urls.length!==items.length){
+          try{console.warn("图片数量不符：发 "+items.length+" 张，服务端返回 "+j.urls.length+" 张");}catch(e){}
+          try{toast("有 "+(items.length-j.urls.length)+" 张没传上去，已发布其余图片",3000);}catch(e){}
         }
         return j.urls;
       });
@@ -7106,13 +7129,23 @@ function clearPostImgs(){
 
 /* 卡片里的九宫格（点开看大图） */
 function postImagesHTML(p){
+  /* v1.52：sSave() 超 3.2MB 会删 p.images，workout.images 里还有一份，别漏 */
   var imgs=(p&&p.images)||[];
+  if(!imgs.length&&p&&p.workout&&!Array.isArray(p.workout)&&Array.isArray(p.workout.images))
+    imgs=p.workout.images;
   if(!imgs.length)return "";
   var n=Math.min(imgs.length,9),cls="n"+n,pid=sEsc(p.id),h='<div class="pgrid '+cls+'" data-pid="'+pid+'">';
   for(var i=0;i<n;i++){
-    var last=(i===8&&imgs.length>9);
+    var path=String(imgs[i]||""),last=(i===8&&imgs.length>9);
+    var src=(typeof postImgSrc==="function")?postImgSrc(path):imgUrl(path);
+    /* 老数据是 base64，别把整串塞进 data-img-url 属性 */
+    var rawUrl=/^data:image\//i.test(path)?"":imgUrl(path);
+    /* 云端/他人的图片后台补一次本机缓存，之后显示完全不走 http */
+    if(typeof schedulePostImgWarm==="function"){try{schedulePostImgWarm(path);}catch(e){}}
     h+='<div class="pcell" onclick="event.stopPropagation();openImageViewer(\''+pid+'\','+i+')">'+
-       '<img src="'+sEsc(imgUrl(imgs[i]))+'" alt="" loading="lazy" onerror="this.style.opacity=.25">'+
+       /* v1.52：图片走本机缓存/本地 blob，没有网络开销，去掉 lazy 避免首屏闪空白 */
+       '<img src="'+sEsc(src)+'" alt="" data-img-key="'+sEsc(path)+'"'+
+       ' data-img-url="'+sEsc(rawUrl)+'" onerror="postImgRetry(this)">'+
        (last?'<div class="pmore">+'+(imgs.length-9)+'</div>':'')+'</div>';
   }
   return h+'</div>';
@@ -7124,6 +7157,9 @@ function _postImgsById(pid){
   try{
     var p=(sLoad().posts||[]).find(function(x){return x&&x.id===pid;});
     if(p&&p.images&&p.images.length)return p.images;
+    /* v1.52：本地瘦身删过 p.images 时，workout.images 仍是权威副本 */
+    if(p&&p.workout&&!Array.isArray(p.workout)&&Array.isArray(p.workout.images)&&p.workout.images.length)
+      return p.workout.images;
   }catch(e){}
   try{
     var sd=window.__PREVIEW_SEED__;
@@ -7139,7 +7175,12 @@ function openImageViewer(pid,idx){
   if(!v||!tr)return;
   tr.classList.add("instant");
   tr.innerHTML=list.map(function(src){
-    return '<div class="iv-slide"><img src="'+sEsc(imgUrl(src))+'" alt=""></div>';
+    var s=String(src||"");
+    var u=(typeof postImgSrc==="function")?postImgSrc(s):imgUrl(s);
+    var rawUrl=/^data:image\//i.test(s)?"":imgUrl(s);
+    if(typeof schedulePostImgWarm==="function"){try{schedulePostImgWarm(s);}catch(e){}}
+    return '<div class="iv-slide"><img src="'+sEsc(u)+'" alt="" data-img-key="'+sEsc(s)+'"'+
+           ' data-img-url="'+sEsc(rawUrl)+'" onerror="postImgRetry(this)"></div>';
   }).join("");
   _ivLayout();
   v.classList.add("on");
@@ -7391,6 +7432,11 @@ function submitPost(){
 
   /* 先把图片传到服务器，拿到路径，再提交动态正文 */
   uploadPostImages().then(function(paths){
+    /* v1.52：上传成功立刻把缩略图存本机（含本次会话 objectURL），
+       发布后九宫格不依赖 WebView 加载 http 图片 */
+    if(paths.length&&typeof cachePostImages==="function"){
+      try{cachePostImages(paths,(POST_IMGS||[]).map(function(it){return it&&it.blob;}));}catch(e){}
+    }
     let w;
     if(POST_WEEK) w={v:2,items:today||[],week:POST_WEEK};
     else if(today) w=today;
@@ -7760,6 +7806,7 @@ function socialOnEnter(name){
     if(name==="friends")renderFriends();
     /* v1.47：这里同样走签名判断，避免 switchTab 已渲染过又重建一次（闪动根源之一） */
     if(name==="data"&&dataSigChanged("stats",statsSig()))renderStats();
+    if(name==="data")setTimeout(function(){try{window.playOdo&&window.playOdo();}catch(e){}},60);
     if(name==="history"&&dataSigChanged("history",historySig()))renderHistory();
     if(name==="feed"||name==="myposts")netProbe();   /* 进社区页顺手探一次（30 秒内不重复探） */
   }catch(e){}
@@ -8960,7 +9007,10 @@ try{ renderGoal(); }catch(e){}
 <!-- ============ v1.48：页面功能 + 仪式感动效（独立块，不改老逻辑） ============ -->
 <style id="v148-style">
 /* ---- 1 目标圆环 ---- */
-.goal-card{display:flex;align-items:center;gap:14px}
+/* v1.52：v1.48 这里把卡片改成 flex，却漏了 v1.42 的 .egg-chip 原本是
+   卡片底部单独一行，结果它变成第三个横排元素，把文字区挤成竖排。
+   现在允许换行：圆环 + 文字区占第一行，彩蛋条独占第二行。 */
+.goal-card{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .goal-ring{width:64px;height:64px;flex:none;position:relative}
 .goal-ring svg{width:64px;height:64px;transform:rotate(-90deg)}
 .goal-ring .gr-bg{fill:none;stroke:var(--soft);stroke-width:7}
@@ -8968,12 +9018,13 @@ try{ renderGoal(); }catch(e){}
   stroke-dasharray:214;stroke-dashoffset:214;transition:stroke-dashoffset 1.05s cubic-bezier(.22,1,.36,1)}
 .goal-ring .gr-pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-size:13px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
-.goal-main{flex:1;min-width:0}
+.goal-main{flex:1 1 calc(100% - 76px);min-width:0}
 .goal-card .goal-track{height:5px;margin-top:7px}
 .goal-card.done .goal-ring .gr-fg{stroke:var(--green,#16A34A)}
 .goal-card.done .gr-pct{color:var(--green,#16A34A)}
 .goal-card.idle .goal-ring{opacity:.5}
 .goal-card.idle .goal-track{display:none}
+.goal-card .egg-chip{flex:1 1 100%;margin-top:2px;padding-top:9px}
 
 /* ---- 2 数据页空态 ---- */
 .data-empty{text-align:center;padding:26px 12px 30px;display:flex;flex-direction:column;align-items:center;gap:8px}
@@ -9021,8 +9072,7 @@ try{ renderGoal(); }catch(e){}
 .heat-legend i{width:11px;height:11px;border-radius:3px;display:block}
 
 /* ---- 4 数字逐位滚动 ---- */
-.odo{display:inline-flex;overflow:hidden;vertical-align:bottom}
-.odo i{display:inline-block;font-style:normal;animation:odoIn .55s cubic-bezier(.22,1,.36,1) backwards}
+/* v1.52：数字改为「从 0 递增到目标值」，逐位滑入的 .odo 规则已停用 */
 @keyframes odoIn{from{transform:translateY(105%);opacity:0}to{transform:none;opacity:1}}
 .kpi .v,.stat3 .v,.sumgrid .v{font-variant-numeric:tabular-nums}
 
@@ -9122,31 +9172,50 @@ try{ renderGoal(); }catch(e){}
     window.renderGoal=function(){try{_rg.apply(this,arguments);}finally{syncGoalRing();}};
   }
 
-  /* ---- 4 数字逐位滚动：包装 renderStats ---- */
+  /* ---- 4 数字计数动画：从小一路跳到目标值（v1.52） ---- */
   function odo(el){
-    if(!el||el._odo)return;
-    el._odo=1;
-    var small=el.querySelector("small");
-    var txt=el.textContent;
-    var suffix=small?small.outerHTML:"";
-    var num=txt.replace(small?small.textContent:"","").replace(/\s/g,"");
-    if(!/^[\d,.]+$/.test(num))return;
-    var html="";
-    for(var i=0;i<num.length;i++){
-      var ch=num[i];
-      html+=/[\d]/.test(ch)?'<span class="odo"><i style="animation-delay:'+(i*45)+'ms">'+ch+'</i></span>':ch;
+    if(!el)return;
+    /* 单位可能是 <small>（KPI）或 <i>（周环比），都要原样保留 */
+    var unit=el.querySelector("small,i");
+    var suffix=unit?unit.outerHTML:"";
+    var raw=el.textContent.replace(unit?unit.textContent:"","").replace(/\s/g,"");
+    if(!/^[\d,.]+$/.test(raw))return;
+    var target=parseFloat(raw.replace(/,/g,""));
+    if(!isFinite(target)||target<=0)return;       /* 0 / 空态不跳 */
+    var grouped=raw.indexOf(",")>=0;
+    var fmt=function(v){return grouped?Math.round(v).toLocaleString():String(Math.round(v));};
+    /* 每次播放换一个 token，旧的帧循环会自动停下，避免重播时两个动画打架 */
+    var token=(el._odoToken||0)+1;el._odoToken=token;el._odoRunning=1;
+    function paint(v){el.innerHTML=fmt(v)+suffix;}
+    var dur=800,step=16,total=Math.ceil(dur/step),frame=0;
+    function tick(){
+      if(el._odoToken!==token)return;
+      frame++;
+      var k=Math.min(1,frame/total),e=1-Math.pow(1-k,3);   /* 先快后缓 */
+      paint(target*e);
+      if(k<1)setTimeout(tick,step);
+      else{paint(target);el._odoRunning=0;}
     }
-    el.innerHTML=html+suffix;
-    /* 兜底：低性能环境下动画不推进时，强制落定 */
+    paint(0);
+    setTimeout(tick,step);
+    /* 兜底：定时器被节流 / 页面切走时，直接落到终值，绝不留下半截数字 */
     setTimeout(function(){
-      [].forEach.call(el.querySelectorAll(".odo i"),function(i){i.style.animation="none";i.style.opacity="1";i.style.transform="none";});
-    },1400);
+      if(el._odoToken===token&&el._odoRunning){paint(target);el._odoRunning=0;}
+    },dur+500);
   }
+  var _lastOdoAt=0;
   function playOdo(){
-    [].forEach.call(document.querySelectorAll("#kpis .v,.stat3 .v"),function(el){
-      el._odo=0;odo(el);
+    /* switchTab 与 socialOnEnter 会在同一次切页里先后调用，250ms 内只播一次 */
+    var now=Date.now();
+    if(now-_lastOdoAt<250)return;
+    _lastOdoAt=now;
+    /* v1.52：数据页全部数字（4 个 KPI + 周环比两个） */
+    [].forEach.call(document.querySelectorAll("#kpis .v,.wcmp-cell .wc-big"),function(el){
+      el._odoRunning=0;odo(el);
     });
   }
+  /* v1.52：暴露给切页逻辑，签名没变时也能重播 */
+  window.playOdo=playOdo;
   if(typeof renderStats==="function"){
     var _rs=renderStats;
     window.renderStats=function(){try{_rs.apply(this,arguments);}finally{setTimeout(playOdo,10);}};
@@ -9342,7 +9411,11 @@ try{ renderGoal(); }catch(e){}
 
   /* 启动补一次 */
   setTimeout(function(){try{syncGoalRing();}catch(e){}},300);
-  setTimeout(function(){try{playOdo();}catch(e){}},400);
+  /* 启动补一次：只在数据页当时就在前台时播，避免在记录页后台白播 */
+  setTimeout(function(){
+    try{var d=document.getElementById("page-data");
+        if(d&&d.classList.contains("on"))playOdo();}catch(e){}
+  },400);
 })();
 </script>
 
@@ -9520,6 +9593,183 @@ try{ renderGoal(); }catch(e){}
         })
         .catch(function(){if(typeof sAvFallback==="function")sAvFallback(img);});
     }catch(e){if(typeof sAvFallback==="function")sAvFallback(img);}
+  };
+})();
+</script>
+
+
+<script id="v152-post-images-cache">
+/* v1.52：动态图片本机缓存 —— 修「发了 9 张图却看不见」
+   两个独立问题：① 上传字段名没带 [] → PHP 只留最后 1 张（已在 uploadPostImages 修）；
+   ② 卡片 <img src="http://…/uploads/…"> 在 WebView 里加载不出来，和 v1.50 头像同病根。
+   这里照搬 v1.51 头像方案：本机缓存缩略图优先显示，云端图片后台补缓存，
+   <img> 失败再用 fetch 重试一次，最后显示可点按重试的占位块。
+   缓存独立 key，不塞回 s.posts（sSave() 超 3.2MB 会删 p.images）。 */
+(function(){
+  "use strict";
+  var KEY="pushup_post_image_cache_v1", MAX=54, MAX_BYTES=2*1024*1024,
+      BLOBS=Object.create(null), PEND=Object.create(null),
+      QUEUE=Object.create(null), QT=null, SIDE=420, Q=.72, MEM=null;
+
+  function all(){
+    if(MEM)return MEM;
+    try{MEM=JSON.parse(localStorage.getItem(KEY)||"{}")||{};}catch(e){MEM={};}
+    return MEM;
+  }
+  window.postImgCacheGet=function(path){
+    if(!path)return "";
+    if(/^data:image\//i.test(path))return path;
+    var c=all();return /^data:image\//i.test(c[path]||"")?c[path]:"";
+  };
+  function trim(c,limit){
+    var ks=Object.keys(c),n=0,i;
+    for(i=0;i<ks.length;i++)n+=(c[ks[i]]||"").length;
+    while((ks.length>limit||n>MAX_BYTES)&&ks.length){
+      var k=ks.shift();n-=(c[k]||"").length;delete c[k];
+    }
+  }
+  window.postImgCachePutBatch=function(pairs){
+    if(!pairs||!pairs.length)return;
+    var c=all(),ok=[];
+    pairs.forEach(function(pr){
+      if(pr&&pr[0]&&pr[1]&&/^data:image\//i.test(pr[1])){c[pr[0]]=pr[1];ok.push(pr[0]);}
+    });
+    trim(c,MAX);
+    try{localStorage.setItem(KEY,JSON.stringify(c));}
+    catch(e){
+      trim(c,Math.floor(MAX/2));
+      try{localStorage.setItem(KEY,JSON.stringify(c));}catch(e2){}
+    }
+    ok.forEach(function(path){refreshDom(path,c[path]||"");});
+  };
+  window.postImgSrc=function(path){
+    var p=String(path||"");
+    if(/^data:image\//i.test(p))return p;
+    if(BLOBS[p])return BLOBS[p];                 /* 本次刚发布：直接用本地 blob */
+    return window.postImgCacheGet(p)||((typeof imgUrl==="function")?imgUrl(p):p);
+  };
+
+  /* Blob → 420px jpeg dataURL（九宫格每格约 110px，大图也够看） */
+  function shrink(blob){
+    return new Promise(function(res){
+      if(!blob)return res("");
+      var u="";
+      try{u=URL.createObjectURL(blob);}catch(e){return res("");}
+      var im=new Image();
+      im.onload=function(){
+        var d="";
+        try{
+          var w=im.width,h=im.height,mx=Math.max(w,h);
+          if(mx>SIDE){var k=SIDE/mx;w=Math.round(w*k);h=Math.round(h*k);}
+          var cv=document.createElement("canvas");cv.width=w;cv.height=h;
+          var g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);
+          g.drawImage(im,0,0,w,h);
+          d=cv.toDataURL("image/jpeg",Q);
+        }catch(e){}
+        try{URL.revokeObjectURL(u);}catch(e){}
+        res(d);
+      };
+      im.onerror=function(){try{URL.revokeObjectURL(u);}catch(e){}res("");};
+      im.src=u;
+    });
+  }
+  function refreshDom(path,data){
+    if(!data)return;
+    try{
+      [].forEach.call(document.querySelectorAll("img[data-img-key]"),function(im){
+        if(im.getAttribute("data-img-key")===path && im.src!==data){
+          im.src=data;im.removeAttribute("data-retried");
+          var ph=im.parentNode&&im.parentNode.querySelector(".pimg-ph");
+          if(ph)ph.remove();
+          im.style.display="";
+        }
+      });
+    }catch(e){}
+  }
+
+  /* 发布成功：先给本次会话一个一定能显示的 objectURL，再异步写 localStorage */
+  window.cachePostImages=function(paths,blobs){
+    var pairs=[];
+    (paths||[]).forEach(function(path,i){
+      var b=blobs&&blobs[i];
+      if(b){try{BLOBS[path]=URL.createObjectURL(b);}catch(e){}}
+      if(!window.postImgCacheGet(path))pairs.push([path,b]);
+    });
+    try{
+      Promise.all(pairs.map(function(pr){
+        return pr[1]?shrink(pr[1]).then(function(d){return [pr[0],d];}):Promise.resolve(null);
+      })).then(function(rs){
+        var good=rs.filter(function(r){return r&&r[1];});
+        if(good.length)window.postImgCachePutBatch(good);
+      }).catch(function(){});
+    }catch(e){}
+  };
+
+  function warm(path){
+    if(!path||/^data:image\//i.test(path))return;
+    if(BLOBS[path]||window.postImgCacheGet(path)||PEND[path])return;
+    if(typeof fetch!=="function"||typeof imgUrl!=="function")return;
+    var url=imgUrl(path);
+    if(!url||/^data:/i.test(url))return;
+    PEND[path]=1;
+    try{
+      fetch(url).then(function(r){return r.ok?r.blob():Promise.reject(new Error("http "+r.status));})
+        .then(shrink)
+        .then(function(d){
+          if(d){var c=all();c[path]=d;trim(c,MAX);
+                try{localStorage.setItem(KEY,JSON.stringify(c));}catch(e){}
+                refreshDom(path,d);}
+        })
+        .catch(function(){})
+        .then(function(){delete PEND[path];});
+    }catch(e){delete PEND[path];}
+  }
+  function flush(){
+    QT=null;
+    var ks=Object.keys(QUEUE);QUEUE=Object.create(null);
+    ks.slice(0,12).forEach(warm);
+    if(ks.length>12)setTimeout(function(){ks.slice(12).forEach(warm);},300);
+  }
+  window.schedulePostImgWarm=function(path){
+    if(!path||/^data:image\//i.test(path))return;
+    if(BLOBS[path]||window.postImgCacheGet(path)||PEND[path])return;
+    QUEUE[path]=1;
+    if(!QT)QT=setTimeout(flush,90);
+  };
+
+  function placeholder(img){
+    var cell=img.parentNode;if(!cell)return;
+    img.style.display="none";
+    if(cell.querySelector(".pimg-ph"))return;
+    var d=document.createElement("div");d.className="pimg-ph";
+    d.innerHTML="<span>📷</span><small>图片加载失败<br>点按重试</small>";
+    d.onclick=function(ev){
+      ev.stopPropagation();
+      var im=cell.querySelector("img[data-img-key]");
+      if(im){im.removeAttribute("data-retried");im.style.display="";
+             im.src=(window.postImgSrc&&postImgSrc(im.getAttribute("data-img-key")))||im.getAttribute("data-img-url")||im.src;}
+      d.remove();
+    };
+    cell.appendChild(d);
+  }
+  /* <img> 加载失败：先改用 fetch 取一次，拿到就立刻显示并写缓存；再失败才占位 */
+  window.postImgRetry=function(img){
+    if(!img||!img.parentNode)return;
+    if(img.getAttribute("data-retried")){placeholder(img);return;}
+    img.setAttribute("data-retried","1");
+    var url=img.getAttribute("data-img-url")||"",path=img.getAttribute("data-img-key")||"";
+    if(!url||/^data:/i.test(url)||typeof fetch!=="function"){placeholder(img);return;}
+    try{
+      fetch(url).then(function(r){return r.ok?r.blob():Promise.reject(new Error("http "+r.status));})
+        .then(function(b){
+          if(!img.parentNode)return;
+          img.src=URL.createObjectURL(b);img.style.display="";
+          return shrink(b).then(function(d){
+            if(d)window.postImgCachePutBatch([[path,d]]);
+          });
+        })
+        .catch(function(){placeholder(img);});
+    }catch(e){placeholder(img);}
   };
 })();
 </script>
