@@ -2652,13 +2652,13 @@ const lvCls={"入门":"b","进阶":"i","高阶":"a"};
 const isTime=u=>u==="秒";
 
 /* ============ v1.1：版本、主题、更新 ============ */
-const APP_VERSION="v1.50";
+const APP_VERSION="v1.51";
 /* 应用内更新日志：与 version.json 的 changelog 完全一致（只写本版本） */
 const APP_CHANGELOG=[
-  "修复更换头像后不显示：登录、打开资料不会再清掉刚换的照片",
-  "只改昵称或表情时，已有的图片头像会保留",
-  "头像图片加载失败时显示默认表情，不再是空白",
-  "同步别人的头像更稳，降级查询不再漏掉头像字段"
+  "头像改成本机缓存显示，换完立刻能看到，不再受网络加载影响",
+  "云端已有的头像会自动补缓存，登录后也能正常显示",
+  "头像加载失败会先重试一次，实在不行才显示默认表情",
+  "同步不再老是弹「已同步」，只有没网络时才提示一次"
 ];
 /* 过渡版 v1.29：这个包覆盖安装在原 PUSHUP App 上，包名是 com.simplejuzi.pushup。
    更新检查必须继续指向原仓库 simplejuzi/PUSHUP，否则收不到后续版本。
@@ -4670,7 +4670,10 @@ function renderPeEmojiGrid(){
   const pv=document.getElementById("peEmojiPreview");
   if(pv){
     if(pendingAvatar){
-      pv.innerHTML='<img class="av-img" src="'+sEsc(/^(blob:|data:|https?:)/i.test(pendingAvatar)?pendingAvatar:imgUrl(pendingAvatar))+'" alt="">';
+      var _src=/^(blob:|data:|https?:)/i.test(pendingAvatar)?pendingAvatar:imgUrl(pendingAvatar);
+      /* v1.51：优先用本机缓存的小图，编辑资料预览也不依赖网络加载 */
+      if(typeof avCacheGet==="function"){try{var _c=avCacheGet(pendingAvatar);if(_c)_src=_c;}catch(e){}}
+      pv.innerHTML='<img class="av-img" src="'+sEsc(_src)+'" alt="">';
     }else{
       pv.textContent=pendingEmoji||DEFAULT_AVATAR;
     }
@@ -4755,6 +4758,8 @@ function saveProfileEdit(){
     return uploadPostImages([pendingAvatarBlob]).then(function(urls){
       const path=(urls&&urls[0])||"";
       if(!path)throw new Error("头像上传失败");
+      /* v1.51：上传成功先把这张图缩成小图存本机，显示不再靠 WebView 加载 http 图片 */
+      if(typeof cacheAvatarBlob==="function"){try{cacheAvatarBlob(path,pendingAvatarBlob);}catch(e){}}
       pendingAvatarBlob=null;
       if(pendingAvatar&&/^blob:/.test(pendingAvatar)){try{URL.revokeObjectURL(pendingAvatar);}catch(e){}}
       pendingAvatar=path;
@@ -5758,12 +5763,20 @@ function sSave(){
 function sMe(){const s=sLoad();return s.users.find(u=>u.id===s.session)||null;}
 function sUser(id){return sLoad().users.find(u=>u.id===id)||{id:id,name:"已注销",emoji:"👤",avatar:""};}
 /* v1.47：头像 = 上传的图片（u.avatar 是 uploads/xx.jpg）优先，没有就回退 emoji
-   v1.50：图片加载失败时回退成 emoji，不再留一个空白的头像位 */
+   v1.50：图片加载失败时回退成 emoji，不再留一个空白的头像位
+   v1.51：优先用本机缓存的小图，不依赖 WebView 直接加载 http 图片；
+          同时兼容 data:image/ 头像（老数据 / 预览版） */
 function sAv(u){
   const av=(u&&u.avatar)||"";
   const emo=sEsc((u&&(u.emoji||av))||"💪");
-  if(av&&/^(uploads\/|https?:\/\/)/i.test(av)){
-    return '<img class="av-img" src="'+sEsc(imgUrl(av))+'" alt="" data-emoji="'+emo+'" onerror="sAvFallback(this)">';
+  if(av&&/^(uploads\/|https?:\/\/|data:image\/)/i.test(av)){
+    let src=/^data:image\//i.test(av)?av:imgUrl(av);
+    let cached="";
+    if(typeof avCacheGet==="function"){try{cached=avCacheGet(av);}catch(e){}}
+    if(cached)src=cached;
+    return '<img class="av-img" src="'+sEsc(src)+'" alt="" data-emoji="'+emo+'"'+
+           ' data-av-key="'+sEsc(av)+'" data-av-url="'+sEsc(imgUrl(av))+'"'+
+           ' onerror="sAvRetry(this)">';
   }
   return '<span>'+emo+'</span>';
 }
@@ -6053,6 +6066,11 @@ function pullMyProfile(){
     .then(function(a){
       const p=Array.isArray(a)?a[0]:null;
       if(!p)return false;
+      /* v1.51：云端有图片头像但本机没缓存时后台补一次，之后显示不依赖网络 */
+      try{
+        if(p.avatar&&/^(uploads\/|https?:\/\/)/i.test(p.avatar)&&typeof warmAvatarCache==="function")
+          warmAvatarCache(p.avatar);
+      }catch(e){}
       /* v1.50：云端图片头像直接交给 applyAccountProfile 统一写入，
          不再「先写 me.avatar、再被老逻辑清空」 */
       return applyAccountProfile(p.name,p.emoji,true,p.avatar||"");
@@ -6182,6 +6200,10 @@ function syncCloud(){
       /* 对方改了昵称 / 头像（emoji）也要同步过来 */
       let u=s.users.find(function(x){return x.id===p.id;});
       const pAv=(p.avatar&&/^(uploads\/|https?:\/\/)/i.test(p.avatar))?p.avatar:"";
+      /* v1.51：自己有云端头像就后台补一次本机缓存（不阻塞同步、失败静默） */
+      if(pAv&&p.id===s.session&&typeof warmAvatarCache==="function"){
+        try{warmAvatarCache(pAv);}catch(e){}
+      }
       if(!u){s.users.push({id:p.id,name:p.name,pass:"",emoji:p.emoji||DEFAULT_AVATAR,avatar:pAv});}
       else{ if(p.name)u.name=p.name; u.emoji=p.emoji||DEFAULT_AVATAR;
             /* v1.47 同步别人的图片头像；v1.50：服务端没返回 avatar 字段时
@@ -9273,12 +9295,26 @@ try{ renderGoal(); }catch(e){}
   };
   if(typeof syncCloud==="function"){
     var _sc=syncCloud;
+    var _offlinePillAt=0;
+    /* v1.51：v1.48 每次轮询同步都弹「同步中…→已同步 ✓」，太吵。
+       现在成功 / 进行中都不弹，只有判定为没网络时才弹一次离线提示，
+       且断网期间轮询不重复弹（60 秒节流）。 */
+    function _isOffline(){
+      try{if(typeof NET_OK!=="undefined"&&NET_OK===false)return true;}catch(e){}
+      try{if(typeof navigator!=="undefined"&&navigator.onLine===false)return true;}catch(e){}
+      return false;
+    }
+    function _offlinePill(){
+      var now=Date.now();
+      if(now-_offlinePillAt<60000)return;
+      _offlinePillAt=now;
+      try{window.syncPill("没网络，记录仍在本机",true);}catch(e){}
+    }
     window.syncCloud=function(){
-      try{window.syncPill("同步中…",false);}catch(e){}
       var r=_sc.apply(this,arguments);
       if(r&&typeof r.then==="function"){
-        r.then(function(){try{window.syncPill("已同步 ✓",true);}catch(e){}},
-               function(){try{window.syncPill("离线，记录仍在本机",true);}catch(e){}});
+        r.then(function(){if(_isOffline())_offlinePill();},
+               function(){_offlinePill();});
       }
       return r;
     };
@@ -9375,6 +9411,116 @@ try{ renderGoal(); }catch(e){}
     document.addEventListener("visibilitychange",function(){if(!document.hidden)ask();});
   }
   init();setTimeout(init,150);setTimeout(init,600);
+})();
+</script>
+
+
+<script id="v151-avatar-cache">
+/* v1.51：头像本机缓存 —— 解决「换了头像但真机上不显示」
+   服务器图片 200、云端路径也写入了，卡住的是 WebView 直接加载 http 图片这一步。
+   现在：上传成功就把缩到 160px 的小图存进 localStorage，sAv() 优先用它显示；
+   云端已有头像（本机没缓存）时后台补一次缓存并刷新界面。
+   图片实在取不到才回退 emoji，不会再留空白。 */
+(function(){
+  "use strict";
+  var KEY="pushup_avatar_cache_v1", PEND=Object.create(null);
+
+  window.avCacheGet=function(path){
+    try{
+      var c=JSON.parse(localStorage.getItem(KEY)||"{}");
+      return (c&&c[path]&&/^data:image\//i.test(c[path]))?c[path]:"";
+    }catch(e){return "";}
+  };
+  window.avCachePut=function(path,dataUrl){
+    if(!path||!dataUrl||!/^data:image\//i.test(dataUrl))return;
+    try{
+      var c=JSON.parse(localStorage.getItem(KEY)||"{}");
+      var ks=Object.keys(c);
+      if(ks.length>7)ks.slice(0,ks.length-7).forEach(function(k){delete c[k];});
+      c[path]=dataUrl;
+      localStorage.setItem(KEY,JSON.stringify(c));
+    }catch(e){}
+  };
+
+  /* Blob → 160×160 正方形 jpeg dataURL（头像最大只显示 62px，够用且省空间） */
+  function shrink(blob){
+    return new Promise(function(res){
+      var u=URL.createObjectURL(blob), im=new Image();
+      im.onload=function(){
+        var d="";
+        try{
+          var c=document.createElement("canvas");c.width=c.height=160;
+          var x=c.getContext("2d"), s=Math.min(im.width,im.height),
+              sx=(im.width-s)/2, sy=(im.height-s)/2;
+          x.fillStyle="#fff";x.fillRect(0,0,160,160);
+          x.drawImage(im,sx,sy,s,s,0,0,160,160);
+          d=c.toDataURL("image/jpeg",0.76);
+        }catch(e){}
+        try{URL.revokeObjectURL(u);}catch(e){}
+        res(d);
+      };
+      im.onerror=function(){try{URL.revokeObjectURL(u);}catch(e){}res("");};
+      im.src=u;
+    });
+  }
+  function refresh(path,dataUrl){
+    window.avCachePut(path,dataUrl);
+    try{
+      [].forEach.call(document.querySelectorAll("img[data-av-key]"),function(im){
+        if(im.getAttribute("data-av-key")===path)im.src=dataUrl;
+      });
+      if(typeof renderMeCard==="function")renderMeCard();
+      if(typeof renderFeedMe==="function")renderFeedMe();
+      if(typeof renderFeed==="function")renderFeed();
+    }catch(e){}
+  }
+
+  /* 上传成功后立刻缓存：自己刚换的头像不依赖网络就能显示 */
+  window.cacheAvatarBlob=function(path,blob){
+    if(!path||!blob)return;
+    try{shrink(blob).then(function(d){if(d)refresh(path,d);});}catch(e){}
+  };
+
+  /* 云端头像（本机没缓存）后台补一次；失败静默，不阻塞任何流程 */
+  window.warmAvatarCache=function(path){
+    if(!path||window.avCacheGet(path)||PEND[path])return;
+    if(typeof fetch!=="function"||typeof imgUrl!=="function")return;
+    var url=imgUrl(path);
+    if(!url||/^data:/i.test(url))return;
+    PEND[path]=1;
+    try{
+      fetch(url).then(function(r){return r.ok?r.blob():Promise.reject(new Error("http "+r.status));})
+        .then(shrink)
+        .then(function(d){if(d)refresh(path,d);})
+        .catch(function(){})
+        .then(function(){delete PEND[path];});
+    }catch(e){delete PEND[path];}
+  };
+
+  /* <img> 加载失败：先改用 fetch 取一次（fetch 与 <img> 的限制不一定相同），
+     拿到就立刻显示并写进本机缓存；再失败才回退 emoji */
+  window.sAvRetry=function(img){
+    if(!img||!img.parentNode)return;
+    if(img.getAttribute("data-retried")){
+      if(typeof sAvFallback==="function")sAvFallback(img);
+      return;
+    }
+    img.setAttribute("data-retried","1");
+    var url=img.getAttribute("data-av-url")||"", path=img.getAttribute("data-av-key")||"";
+    if(!url||typeof fetch!=="function"){
+      if(typeof sAvFallback==="function")sAvFallback(img);
+      return;
+    }
+    try{
+      fetch(url).then(function(r){return r.ok?r.blob():Promise.reject(new Error("http "+r.status));})
+        .then(function(b){
+          if(!img.parentNode)return;
+          img.src=URL.createObjectURL(b);
+          return shrink(b).then(function(d){if(d)window.avCachePut(path,d);});
+        })
+        .catch(function(){if(typeof sAvFallback==="function")sAvFallback(img);});
+    }catch(e){if(typeof sAvFallback==="function")sAvFallback(img);}
+  };
 })();
 </script>
 
