@@ -1,7 +1,7 @@
 # PUSHUP · 项目交接活文档（给接手的 AI / 开发者）
 
 > **这是本项目的唯一权威说明。** 换 AI 接手、改功能、修 bug 之前，先读完这份再动手。
-> 最后更新：**2026-12-03**，对应发布版本 **v1.51**（代码+发布均在 PUSHUP/main）。
+> 最后更新：**2026-12-03**，对应发布版本 **v1.52**（代码+发布均在 PUSHUP/main）。
 >
 > 旧的 v1.30 时代误导文档（`HANDOFF.md`、`HANDOFF-PROMPT.md`、`supabase.sql`、`supabase-proxy/`）
 > 已于 2026-11-25 **清理删除**（还写着 Supabase 反代、Lite 版、4 个 tab，容易误导）。
@@ -19,7 +19,7 @@
 | 发布仓库 | 同上 `simplejuzi/PUSHUP`，Release 发这里，App 检查更新也读这里的 `releases/latest` |
 | 旧仓库 | `simplejuzi/pushup-lite` 已设为**私有只读存档**，不再使用；原主线 `transition/legacy-upgrade` 的内容已迁到 PUSHUP/main |
 | 包名 / 签名 | `com.simplejuzi.pushup` / 调试密钥 `signing/debug.keystore`（指纹 `5E:9C:…:55:56`），可覆盖安装 |
-| 当前发布 | **v1.51**，versionCode `10022`，Service Worker 缓存 `pushup-transition-v23` |
+| 当前发布 | **v1.52**，versionCode `10023`，Service Worker 缓存 `pushup-transition-v24` |
 | 页面 | **5 个 tab**：记录 · 数据 · 历史 · 动态 · 我的（外加排行榜/消息/个人主页/动作库等二级页） |
 | 云端 | MySQL 8.0，接口 `http://154.12.36.171:27080/pushup/api.php`（宝塔服务器，见第 7 节） |
 
@@ -99,7 +99,41 @@
 - 预览版：`.workbuddy/preview-inject.js` 给种子用户 u1 设真实 `uploads/202612/de0f…jpg` 路径，并预置 `pushup_avatar_cache_v1`（内嵌真实头像 dataURL），演示「不依赖网络也能显示」；标题改为「头像修复预览版」。
 - 验证：7 个脚本块 `node --check` 全过；无头 Chrome 实测我的页 / 动态页 / 编辑资料预览三处头像都从本机缓存加载（图片宽 349），模拟「上传成功 → 写缓存」通过，无 JS 错误。
 
+## v1.52 本轮改动（2026-12-03，已发布）
+> 用户反馈「动态我发了 9 张图片，看不到」，截图里最新动态只有一个灰色细横条 + 破图图标。**两个独立问题叠加**：
+
+**① 9 张只传上去 1 张**：服务器 12/03 16:20 那条「随便发发」的 `workout.images` 只有 `uploads/202612/120830958614b33384c3ca0b.jpg` 一条（图片本身 200 image/jpeg 47,674 字节，带 WebView 请求头也 200）。根因是 `uploadPostImages()` 把 9 个 Blob 全 append 到同一个字段名 `file`（没写 `file[]`），PHP 的 `$_FILES` 遇到同名多文件只保留最后一份，服务端 `handle_upload` 的「统一成数组形式」兼容分支一直没起作用。改成 `file[]` 即可：PHP 会归一为 `$_FILES['file']` 且各字段为数组，**服务端 api.php 无需重新部署**。顺带加了数量不符时的 `console.warn` + toast，以及 413 的中文提示；更新了 `IMG_BUDGET` 里「base64 膨胀 33%」的过时注释（v1.47 起是 multipart）。
+
+**② 那 1 张也加载不出来**：九宫格 `<img src="http://…/uploads/…" loading="lazy" onerror="this.style.opacity=.25">`，与 v1.50 头像不显示同病根（WebView 不加载 http 子资源）；`onerror` 只把图变半透明，`.pgrid.n1 .pcell{aspect-ratio:auto}` 又让容器塌成细条 → 截图里的灰条。v1.51 头像靠本机缓存 dataURL 修好，动态图这次照搬。
+
+**改动（全在 index.html）**
+- 新增末尾独立脚本块 `<script id="v152-post-images-cache">`：`postImgCacheGet/postImgCachePutBatch`（独立 key `pushup_post_image_cache_v1`，最多 54 张 / 2MB，带内存快照 `MEM` 避免重复解析）、`postImgSrc`（缓存优先，本次会话用 `BLOBS` objectURL）、`cachePostImages`（发布成功立刻缓存）、`schedulePostImgWarm`（云端/他人图片后台补缓存，90ms 批量、最多 12 并发）、`postImgRetry`（`<img>` 失败改用 fetch → objectURL + 写缓存，再失败显示可点按重试的 `.pimg-ph` 占位）。缓存独立 key，不塞回 `s.posts` —— `sSave()` 超 3.2MB 会主动 `delete p.images`。
+- `postImagesHTML()` / `openImageViewer()` 全部走缓存与重试；去掉 `loading="lazy"`（图片已是本地数据，无网络开销）；`.pgrid.n1 .pcell` 改 `aspect-ratio:4/3`，加载失败也不塌条；老 base64 数据不再塞进 `data-img-url` 属性。
+- 体检附带：`_postImgsById()` 与 `postImagesHTML()` 都从 `workout.images` 兜底（本地瘦身删过 `p.images` 时仍能看九宫格和大图）；大图查看器补 `onerror` 与 `.iv-slide{position:relative}`。
+- 预览版：`.workbuddy/preview-inject.js` 加一条 9 图动态（`uploads/202612/pv_1..9.jpg`）+ 预置 `pushup_post_image_cache_v1`（9 张 jpeg dataURL，与真机 `shrink()` 产物同格式）+ mock `/upload` 按 `file[]` 数量返回路径。标题「九宫格图片修复预览版」。
+
+**追加需求（同批预览）：今日目标排版 + 数据页数字跳动**
+> 用户反馈「今日目标排版有问题」「数据页的数字跳动怎么不见了」。
+
+- **排版根因**：v1.42 的 `.egg-chip`（彩蛋条）本来是卡片底部单独一行（带上虚线分隔），v1.48 加圆环时把 `.goal-card` 改成 `display:flex` 却没管它 → 彩蛋条变成第三个横排元素，把 `.goal-main` 挤窄，「今日目标」竖排、数字折行、文案折三行。改成 `flex-wrap:wrap`、`goal-main{flex:1 1 calc(100% - 76px)}`、`.goal-card .egg-chip{flex:1 1 100%}` 独占第二行。
+- **数字跳动根因**：`playOdo()` 挂在被包装的 `renderStats()` 上，而 v1.47 的签名缓存让切到数据页时**只有数据变了才重渲染**；启动 `renderAll()` 那次动画在用户还停在记录页时就播完了，之后再切过去签名相同 → 不重渲染 → 永远看不到。改：`window.playOdo=playOdo` 暴露 + 250ms 去重（switchTab 与 socialOnEnter 会先后调用）、`switchTab` 和 `socialOnEnter` 的 data 分支 60ms 后补播、启动补播改为「仅数据页当时可见」。
+- **其它 v1.48 动效体检**：圆环 `syncGoalRing`（包装 renderGoal + 点击 goalCard + 启动补一次）、图表切换/热力图/菜单/自动加载（点击或滚动触发）、保存打勾（包装 toast）、成就翻牌/彩蛋/周报（包装弹层函数）、同步胶囊（v1.51 已改）、桌面磁吸（resize）都**不经过签名缓存**，实测入口齐全、`toast("已保存")` 打勾正常。圆环百分比数字只在目标变化时跳、切回记录页不重播属预期，未改。
+- **合并验证**：8 个 script 块 `node --check` 全过；无头 Chrome 实测卡片 `flex-wrap:wrap`、文字区 260px、「今日目标」标签高 15px（不再竖排）、彩蛋条在下一行；首次进数据页 9 个滚动位、切走再切回重播 9 个新数字位；九宫格仍 9/9 从缓存加载、大图 9/9、workout 兜底 9 格、失败占位、上传 9 张返回 9 个路径；无 JS 错误。
+
+**追加需求（发版前）：数字跳动改成数值递增**
+> 用户澄清「数字跳动的意思是，数字从小一直在跳到指定数字」—— 之前 `odo()` 做的是「逐位滑入」（每个数字字符从下方滑进来），理解错了。
+
+- `odo()` 重写为计数动画：解析目标值（兼容 `<small>` / `<i>` 单位与千分位），从 0 起 800ms 先快后缓（`1-(1-k)^3`）递增到目标；用 16ms 定时器驱动而不是 rAF（后台/低性能也推进），`_odoToken` 让重播时旧帧循环自动停下，1.3s 兜底直接落定终值，绝不留下半截数字。
+- `playOdo()` 选择器由 `#kpis .v,.stat3 .v` 改为 `#kpis .v,.wcmp-cell .wc-big`（数据页全部：4 个 KPI + 周环比两个），重播时清 `_odoRunning`；停用 `.odo`/`.odo i` 滑入 CSS，保留 `@keyframes odoIn` 给彩蛋名字动画。沿用「每次切进数据页重播」链路，圆环 100% 本来就是数值递增，未改。
+- 验证：无头 Chrome 实测 KPI 目标 788 从 251 递增后落定 788、周环比 183 从 58 递增后落定 183、切走再切回又从 251 跳起、无 `.odo` 残留、九宫格 9/9、无 JS 错误。
+
+**验证（合并）**：8 个 script 块 `node --check` 全过；无头 Chrome 实测九宫格 9/9 从缓存加载、单格 109px、大图查看器 9/9、workout 兜底 9 格、失败占位、上传 9 张返回 9 个路径、目标卡片换行/文字区 260px/彩蛋条换行、数值递增与重播、无 JS 错误。
+**发布结果**：PUSHUP/main 代码 commit `7010dc40` ＋ docs commit，构建 run `47071888343` 成功，Release id `467480281`，`releases/latest` 指向 v1.52。APK `PUSHUP-v1.52.apk` 4,172,893 字节，sha256 `98043cde…5cbf`，签名 `5E:9C:…:55:56`，可覆盖安装。APK 内 `assets/public/index.html` 已核对含 v1.52 全部改动、sw v24；构建日志确认 versionCode 10023 / 签名一致；asset 下载 200 且哈希一致。版本 5 处已同步（APP_VERSION / APP_CHANGELOG 5 条 / version.json / sw.js v24 / versionCode 10023）。
+**注意**：已发出的那条动态前 8 张从未上传到服务器，修完也找不回来，需重发 9 张验证。
+
 ## 3. 当前进度（改之前先对齐）
+
+- **已发布 v1.52**（PUSHUP/main 代码 commit `7010dc40`，Release id `467480281`）：九宫格图片修复 + 今日目标排版 + 数据页数字改成数值递增（每次进页重播）；versionCode `10023` / sw v24 / 更新说明 5 条，详见上方「v1.52 本轮改动」。
 
 - **已发布 v1.51**（PUSHUP/main 代码 commit `2de593ab`，Release id `467412709`）：头像本机缓存显示 + 同步只在没网络时提示；versionCode `10022` / sw v23 / 更新说明 4 条，详见上方「v1.51 本轮改动」。
 
@@ -164,10 +198,10 @@
 
 | 文件 | 作用 / 改动入口 |
 |---|---|
-| `index.html` | **主战场**，全部前端。搜索关键函数/标识定位：`APP_VERSION`（版本号）、`APP_CHANGELOG`（更新日志）、`UPDATE_ENDPOINTS`（更新源）、`API_BASE_DEFAULT`（接口地址）、`sLoad/sSave`（本地数据）、`syncCloud`（同步）、`sendComment`（发评论/回复）、`renderFeed`/`postCardHtml`（动态卡片）、`v141-notif-js`（提醒）、`BADGES`/`EGGS`（成就/彩蛋）、`--safe-top`/`v149-safe-top-js`（顶部安全区）、`sAv`/`sAvFallback`/`applyAccountProfile`、`v151-avatar-cache`（头像与本机缓存） |
+| `index.html` | **主战场**，全部前端。搜索关键函数/标识定位：`APP_VERSION`（版本号）、`APP_CHANGELOG`（更新日志）、`UPDATE_ENDPOINTS`（更新源）、`API_BASE_DEFAULT`（接口地址）、`sLoad/sSave`（本地数据）、`syncCloud`（同步）、`sendComment`（发评论/回复）、`renderFeed`/`postCardHtml`（动态卡片）、`v141-notif-js`（提醒）、`BADGES`/`EGGS`（成就/彩蛋）、`--safe-top`/`v149-safe-top-js`（顶部安全区）、`sAv`/`sAvFallback`/`applyAccountProfile`、`v151-avatar-cache`（头像缓存）、`v152-post-images-cache`（动态图片缓存）、`uploadPostImages`（多图上传）、`postImagesHTML`（九宫格）、`v148-style`（目标卡片 flex-wrap）、`v148-js`（`playOdo` 重播） |
 | `version.json` | 版本唯一来源：`version`/`tag`/`apk`/apkUrl/`changelog`。**必须与 `index.html` 的 `APP_VERSION` 一致** |
 | `sw.js` | Service Worker，缓存名 `pushup-transition-vNN`，每次发版递增（清旧缓存） |
-| `.github/workflows/build-apk.yml` | 构建 workflow（**仅 `workflow_dispatch` 手动触发**），里面写死 `versionCode 10022`；v1.49 起注入 `windowLayoutInDisplayCutoutMode=shortEdges`。发布步骤 `if:false`，Release 要手动建 |
+| `.github/workflows/build-apk.yml` | 构建 workflow（**仅 `workflow_dispatch` 手动触发**），里面写死 `versionCode 10023`；v1.49 起注入 `windowLayoutInDisplayCutoutMode=shortEdges`。发布步骤 `if:false`，Release 要手动建 |
 | `native/PUSHUPBridge.java` | Capacitor 原生插件：`saveFile`/`installApk`/`setReminder`/`requestNotifyPermission`/`saveImage`，**v1.49 加 `getSafeTop()`** 读状态栏/挖孔安全高度（dp）。构建时由 workflow 拷进 android 工程并替换包名 |
 | `capacitor.config.json` / `package.json` | Capacitor 壳配置、包名、依赖、打包脚本 |
 | `mysql/api.php` / `schema.sql` / `config*.php` | 后端单文件接口与表结构。**表字段固定**（见第 7 节），加字段要动数据库，谨慎 |
