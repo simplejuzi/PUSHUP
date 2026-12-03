@@ -1,7 +1,7 @@
 # PUSHUP · 项目交接活文档（给接手的 AI / 开发者）
 
 > **这是本项目的唯一权威说明。** 换 AI 接手、改功能、修 bug 之前，先读完这份再动手。
-> 最后更新：**2026-12-03**，对应发布版本 **v1.52**（代码+发布均在 PUSHUP/main）。
+> 最后更新：**2026-12-03**，对应发布版本 **v1.53**（代码+发布均在 PUSHUP/main）。
 >
 > 旧的 v1.30 时代误导文档（`HANDOFF.md`、`HANDOFF-PROMPT.md`、`supabase.sql`、`supabase-proxy/`）
 > 已于 2026-11-25 **清理删除**（还写着 Supabase 反代、Lite 版、4 个 tab，容易误导）。
@@ -19,7 +19,7 @@
 | 发布仓库 | 同上 `simplejuzi/PUSHUP`，Release 发这里，App 检查更新也读这里的 `releases/latest` |
 | 旧仓库 | `simplejuzi/pushup-lite` 已设为**私有只读存档**，不再使用；原主线 `transition/legacy-upgrade` 的内容已迁到 PUSHUP/main |
 | 包名 / 签名 | `com.simplejuzi.pushup` / 调试密钥 `signing/debug.keystore`（指纹 `5E:9C:…:55:56`），可覆盖安装 |
-| 当前发布 | **v1.52**，versionCode `10023`，Service Worker 缓存 `pushup-transition-v24` |
+| 当前发布 | **v1.53**，versionCode `10024`，Service Worker 缓存 `pushup-transition-v25` |
 | 页面 | **5 个 tab**：记录 · 数据 · 历史 · 动态 · 我的（外加排行榜/消息/个人主页/动作库等二级页） |
 | 云端 | MySQL 8.0，接口 `http://154.12.36.171:27080/pushup/api.php`（宝塔服务器，见第 7 节） |
 
@@ -131,7 +131,17 @@
 **发布结果**：PUSHUP/main 代码 commit `7010dc40` ＋ docs commit，构建 run `47071888343` 成功，Release id `467480281`，`releases/latest` 指向 v1.52。APK `PUSHUP-v1.52.apk` 4,172,893 字节，sha256 `98043cde…5cbf`，签名 `5E:9C:…:55:56`，可覆盖安装。APK 内 `assets/public/index.html` 已核对含 v1.52 全部改动、sw v24；构建日志确认 versionCode 10023 / 签名一致；asset 下载 200 且哈希一致。版本 5 处已同步（APP_VERSION / APP_CHANGELOG 5 条 / version.json / sw.js v24 / versionCode 10023）。
 **注意**：已发出的那条动态前 8 张从未上传到服务器，修完也找不回来，需重发 9 张验证。
 
+## v1.53 本轮改动（2026-12-03，已发布）
+> 用户反馈「保存完之后，有个弹出打勾的弹窗不在中间，偏移中间右下角，然后突然移动回弹到中间」。
+
+- **根因**：`.save-check` 用 `left:50%;top:42%;transform:translate(-50%,-50%)` 居中，但入场动画 `@keyframes savePop` 每帧只写 `scale() rotate()`（100% 帧还是 `transform:none`），动画期间把定位位移整个覆盖 → 弹窗以左上角对齐屏幕 (50%,42%)，视觉偏右下；700ms 后加 `.out` 类，`saveOut` 又把 `translate(-50%,-50%)` 写回来 → 突然跳回中间。修：savePop 每帧补全 `translate(-50%,-50%)`，100% 帧用完整位移替代 `none`。
+- **同类体检**：全库排查「keyframes 覆盖 translate 定位」：toast（用 transition）、`.lc-dot`（静态）、`pillIn`（帧内已带位移）、egg/badge/receipt（非 translate 定位）都无此问题，只有 savePop 一处。
+- 验证：无头 Chrome 读 computed transform 的平移分量，出现帧/落定帧/淡出帧全程 `-37,-37`（= 74px 的 -50%）居中，无 JS 错误。修复时曾因脚本变量覆盖把第一次替换写丢，已重新落盘并复核（教训：连续 write_text 要先更新内存变量再写）。
+- **发布结果**：PUSHUP/main 代码 commit `3094dafe` ＋ docs commit，构建 run `47074747784` 成功，Release id `467499365`，`releases/latest` 指向 v1.53。APK `PUSHUP-v1.53.apk` 4,172,863 字节，sha256 `8d70caa2…f5dd`，签名 `5E:9C:…:55:56`，可覆盖安装。APK 内核对含 keyframes 修复、sw v25；构建日志确认 versionCode 10024 / 签名一致；asset 下载 200 且哈希一致。版本 5 处已同步（APP_VERSION / APP_CHANGELOG 1 条 / version.json / sw.js v25 / versionCode 10024）。
+
 ## 3. 当前进度（改之前先对齐）
+
+- **已发布 v1.53**（PUSHUP/main 代码 commit `3094dafe`，Release id `467499365`）：保存打勾弹窗全程居中修复；versionCode `10024` / sw v25 / 更新说明 1 条，详见上方「v1.53 本轮改动」。
 
 - **已发布 v1.52**（PUSHUP/main 代码 commit `7010dc40`，Release id `467480281`）：九宫格图片修复 + 今日目标排版 + 数据页数字改成数值递增（每次进页重播）；versionCode `10023` / sw v24 / 更新说明 5 条，详见上方「v1.52 本轮改动」。
 
@@ -201,7 +211,7 @@
 | `index.html` | **主战场**，全部前端。搜索关键函数/标识定位：`APP_VERSION`（版本号）、`APP_CHANGELOG`（更新日志）、`UPDATE_ENDPOINTS`（更新源）、`API_BASE_DEFAULT`（接口地址）、`sLoad/sSave`（本地数据）、`syncCloud`（同步）、`sendComment`（发评论/回复）、`renderFeed`/`postCardHtml`（动态卡片）、`v141-notif-js`（提醒）、`BADGES`/`EGGS`（成就/彩蛋）、`--safe-top`/`v149-safe-top-js`（顶部安全区）、`sAv`/`sAvFallback`/`applyAccountProfile`、`v151-avatar-cache`（头像缓存）、`v152-post-images-cache`（动态图片缓存）、`uploadPostImages`（多图上传）、`postImagesHTML`（九宫格）、`v148-style`（目标卡片 flex-wrap）、`v148-js`（`playOdo` 重播） |
 | `version.json` | 版本唯一来源：`version`/`tag`/`apk`/apkUrl/`changelog`。**必须与 `index.html` 的 `APP_VERSION` 一致** |
 | `sw.js` | Service Worker，缓存名 `pushup-transition-vNN`，每次发版递增（清旧缓存） |
-| `.github/workflows/build-apk.yml` | 构建 workflow（**仅 `workflow_dispatch` 手动触发**），里面写死 `versionCode 10023`；v1.49 起注入 `windowLayoutInDisplayCutoutMode=shortEdges`。发布步骤 `if:false`，Release 要手动建 |
+| `.github/workflows/build-apk.yml` | 构建 workflow（**仅 `workflow_dispatch` 手动触发**），里面写死 `versionCode 10024`；v1.49 起注入 `windowLayoutInDisplayCutoutMode=shortEdges`。发布步骤 `if:false`，Release 要手动建 |
 | `native/PUSHUPBridge.java` | Capacitor 原生插件：`saveFile`/`installApk`/`setReminder`/`requestNotifyPermission`/`saveImage`，**v1.49 加 `getSafeTop()`** 读状态栏/挖孔安全高度（dp）。构建时由 workflow 拷进 android 工程并替换包名 |
 | `capacitor.config.json` / `package.json` | Capacitor 壳配置、包名、依赖、打包脚本 |
 | `mysql/api.php` / `schema.sql` / `config*.php` | 后端单文件接口与表结构。**表字段固定**（见第 7 节），加字段要动数据库，谨慎 |
